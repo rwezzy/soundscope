@@ -22,16 +22,27 @@ Every call goes through Budget: an estimated-dollar limit per day (saved in
 recordings/meta_usage.json) and per session. A call whose worst case would cross a limit is refused
 before anything is sent. Limits: META_DAILY_LIMIT_USD (default 1.00) and META_SESSION_LIMIT_USD
 (default 0.50) in .env. Contributor model tiers are never used (they train on your data).
+Inside that guard (from the parallel version, soundscope_parallel):
+- an identical request is answered from a SQLite cache of validated replies
+  (recordings/meta_cache.sqlite3, git-ignored; replies only, never the audio or pictures sent),
+  for free and without touching the budget;
+- each call is exactly one HTTP attempt: no retries and no redirects. A failure whose request
+  may already have run (a timeout or dropped connection after sending) is charged its worst case;
+- every reply is checked against its schema (types, required and unexpected fields, enums,
+  ranges, list sizes, text length) before anything uses it; a bad reply is an error, not cached.
 
 Audio must be 16 kHz mono 16-bit WAV. Needs MODEL_API_KEY in meta-soundscope/.env (or pass
 --env-file).
 """
 import argparse
 import base64
+import hashlib
+import http.client
 import io
 import json
 import math
 import os
+import sqlite3
 import threading
 import time
 import uuid
@@ -55,6 +66,14 @@ PRICES = {
     'sam-3.1': {'image': 0.0025},
 }
 IMAGE_TOKENS = 1600  # conservative estimate for one picture, used only before the reply says
+MAX_TEXT = 4000      # longest text field any reply may carry (transcripts: ASR_SCHEMA); longer is runaway output
+CACHE_KEEP = 500     # newest validated replies kept in the cache
+
+ASR_SCHEMA = {  # Muse Voice Transcribe; turns only in DIARIZATION mode (malformed turns are skipped later)
+    'type': 'object', 'required': ['transcript'],
+    'properties': {'transcript': {'type': 'string', 'maxLength': 20000},
+                   'turns': {'type': ['array', 'null'], 'maxItems': 500, 'items': {'type': 'object'}}},
+}
 
 MATCH_SCHEMA = {
     'type': 'object', 'additionalProperties': False, 'required': ['match', 'heard', 'confidence'],
@@ -221,11 +240,140 @@ def jpeg_data_url(jpeg):
 
 
 class MetaError(Exception):
-    pass
+    """A failed Meta call. maybe_billed: the request was sent and may have run (timeout, dropped reply)."""
+
+    def __init__(self, message='', maybe_billed=False):
+        super().__init__(message)
+        self.maybe_billed = maybe_billed
 
 
 class BudgetError(MetaError):
     pass
+
+
+def check_reply(value, schema, path='reply', clamp=False):
+    """Validate a decoded reply against the JSON Schema subset SoundScope uses: type (or a list of
+    types), required, additionalProperties false, properties, items, enum, minimum/maximum,
+    minItems/maxItems and maxLength (default MAX_TEXT for every string). Returns the value; with
+    clamp, a finite number outside its range is moved into it instead of failing. Raises MetaError
+    naming the first field that does not match (never echoing the reply itself)."""
+    kinds = schema.get('type')
+    kinds = kinds if isinstance(kinds, list) else [kinds] if kinds else []
+    if value is None and 'null' in kinds:
+        return None
+    kind = next((k for k in kinds if _is_type(value, k)), None)
+    if kinds and kind is None:
+        raise MetaError(f'Meta reply field {path} should be {" or ".join(kinds)}')
+    if kind == 'object':
+        props = schema.get('properties', {})
+        missing = [k for k in schema.get('required', []) if k not in value]
+        if missing:
+            raise MetaError(f'Meta reply field {path} is missing {", ".join(missing)}')
+        extra = sorted(set(value) - set(props)) if schema.get('additionalProperties') is False else []
+        if extra:
+            raise MetaError(f'Meta reply field {path} has unexpected fields: {", ".join(map(str, extra))[:200]}')
+        return {k: check_reply(v, props[k], f'{path}.{k}', clamp) if k in props else v for k, v in value.items()}
+    if kind == 'array':
+        if not schema.get('minItems', 0) <= len(value) <= schema.get('maxItems', math.inf):
+            raise MetaError(f'Meta reply field {path} has {len(value)} items')
+        items = schema.get('items')
+        return [check_reply(v, items, f'{path}[{i}]', clamp) for i, v in enumerate(value)] if items else list(value)
+    if kind == 'string' and len(value) > schema.get('maxLength', MAX_TEXT):
+        raise MetaError(f'Meta reply field {path} is too long ({len(value)} characters)')
+    if kind in ('number', 'integer'):
+        lo, hi = schema.get('minimum', -math.inf), schema.get('maximum', math.inf)
+        if not lo <= value <= hi:
+            if not clamp:
+                raise MetaError(f'Meta reply field {path} is out of range')
+            value = min(max(value, lo), hi)
+    if 'enum' in schema and value not in schema['enum']:
+        raise MetaError(f'Meta reply field {path} is not one of the allowed values')
+    return value
+
+
+def _is_type(value, kind):
+    if kind in ('number', 'integer'):
+        ok = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+        return ok and (kind == 'number' or float(value).is_integer())
+    return isinstance(value, {'object': dict, 'array': list, 'string': str, 'boolean': bool,
+                              'null': type(None)}.get(kind, object))
+
+
+def check_polygons(polygons, width, height):
+    """SAM outlines must be real polygons inside the picture they were asked about."""
+    out = []
+    for poly in polygons:
+        a = np.asarray(poly, float)
+        if a.ndim != 2 or a.shape[1] != 2 or len(a) < 3 or not np.all(np.isfinite(a)):
+            raise MetaError('SAM 3.1 returned a malformed outline')
+        if a.min() < -2 or a[:, 0].max() > width + 2 or a[:, 1].max() > height + 2:
+            raise MetaError('SAM 3.1 returned an outline outside the picture')
+        out.append(np.rint(a).astype(np.int32))
+    return out
+
+
+def cache_key(kind, *parts):
+    """SHA-256 of everything that decides a reply: model, prompt, schema, pictures, audio."""
+    digest = hashlib.sha256(b'soundscope-meta-cache-v1\0' + kind.encode())
+    for part in parts:
+        digest.update(b'\0' + (part if isinstance(part, bytes) else str(part).encode()))
+    return digest.hexdigest()
+
+
+class ReplyCache:
+    """Validated Meta replies by request hash, in SQLite (from the parallel version).
+
+    An identical request is answered from here for free and never reaches the budget. Only the
+    reply is stored, under a hash of the request: never the audio, pictures or prompt. The newest
+    `keep` replies stay. A broken or locked cache file never blocks or breaks a call: it just misses.
+    """
+
+    def __init__(self, path, keep=CACHE_KEEP):
+        self.path, self.keep = Path(path), keep
+        self.lock = threading.Lock()
+        self.hits = 0
+
+    def _run(self, work):
+        """Open, use and close the database (Meta calls are seconds apart; nothing stays open)."""
+        with self.lock:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(str(self.path), timeout=2)
+            try:
+                db.execute('CREATE TABLE IF NOT EXISTS replies(key TEXT PRIMARY KEY, kind TEXT, reply TEXT, at REAL)')
+                result = work(db)
+                db.commit()
+                return result
+            finally:
+                db.close()
+
+    def get(self, key):
+        try:
+            row = self._run(lambda db: db.execute('SELECT reply FROM replies WHERE key=?', (key,)).fetchone())
+            reply = json.loads(row[0]) if row else None
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            return None
+        if reply is not None:
+            self.hits += 1
+        return reply
+
+    def put(self, key, kind, reply):
+        def work(db):
+            db.execute('INSERT OR REPLACE INTO replies VALUES (?, ?, ?, ?)', (key, kind, text, time.time()))
+            db.execute('DELETE FROM replies WHERE key NOT IN '
+                       '(SELECT key FROM replies ORDER BY at DESC LIMIT ?)', (self.keep,))
+        try:
+            text = json.dumps(reply, allow_nan=False)
+            self._run(work)
+        except (sqlite3.Error, OSError, ValueError, TypeError):
+            pass
+
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # one budget check = one HTTP attempt: a redirect is an error, not a second request
+
+
+_OPENER = request.build_opener(_NoRedirect())
 
 
 class Budget:
@@ -306,7 +454,8 @@ def _text_tokens(content):
 
 
 class Meta:
-    def __init__(self, budget=None):
+    def __init__(self, budget=None, cache=None):
+        """cache: a ReplyCache, None for the default one next to the budget file, False for none."""
         self.key = os.environ.get('MODEL_API_KEY', '').strip()
         if not self.key:
             raise MetaError('Set MODEL_API_KEY in meta-soundscope/.env (same key as Meta_Hack).')
@@ -318,22 +467,29 @@ class Meta:
             if 'contributor' in model:
                 raise MetaError('Contributor model tiers train on your data; SoundScope does not use them.')
         self.budget = budget or Budget()
+        self.cache = (ReplyCache(Path(self.budget.path).with_name('meta_cache.sqlite3')) if cache is None
+                      else cache or None)  # opened on first use: constructing Meta writes nothing
 
     def _open(self, endpoint, body, content_type, accept, timeout=60):
+        """Exactly one HTTP attempt (no retry, no redirect)."""
         req = request.Request(API_BASE + endpoint, data=body, method='POST',
                               headers={'Authorization': 'Bearer ' + self.key, 'Content-Type': content_type,
                                        'Accept': accept})
         try:
-            return request.urlopen(req, timeout=timeout)
+            return _OPENER.open(req, timeout=timeout)
         except error.HTTPError as exc:
             detail = ''
             try:
                 detail = json.loads(exc.read()).get('error', {}).get('message', '')
             except Exception:
                 pass
-            raise MetaError(f'Meta API answered HTTP {exc.code} on {endpoint}' + (f': {detail}' if detail else '')) from None
-        except (error.URLError, TimeoutError) as exc:
-            raise MetaError(f'could not reach the Meta API ({exc})') from None
+            raise MetaError(f'Meta API answered HTTP {exc.code} on {endpoint}' + (f': {detail}' if detail else '')
+                            + '; no retry was made') from None
+        except error.URLError as exc:  # failed while connecting or sending: the request never ran
+            raise MetaError(f'could not reach the Meta API ({exc.reason}); no retry was made') from None
+        except (OSError, http.client.HTTPException) as exc:  # sent, then no reply: it may have run
+            raise MetaError(f'no reply from the Meta API ({type(exc).__name__}); no retry was made',
+                            maybe_billed=True) from None
 
     def _post(self, endpoint, body, content_type='application/json'):
         with self._open(endpoint, body, content_type, 'application/json') as response:
@@ -341,25 +497,50 @@ class Meta:
                 return json.loads(response.read())
             except ValueError:
                 raise MetaError(f'unreadable reply from {endpoint}') from None
+            except (OSError, http.client.HTTPException) as exc:
+                raise MetaError(f'the Meta API reply broke off ({type(exc).__name__}); no retry was made',
+                                maybe_billed=True) from None
+
+    def _attempt(self, kind, worst, send):
+        """One budgeted attempt, never retried. A request that may have run without an answer
+        (timeout, dropped reply) is charged its worst case, so the budget never under-counts."""
+        self.budget.check(worst, kind)
+        try:
+            return send()
+        except MetaError as exc:
+            if exc.maybe_billed:
+                self.budget.spend(worst, kind)
+            raise
+
+    def _cached(self, key):
+        return self.cache.get(key) if self.cache is not None else None
+
+    def _remember(self, key, kind, reply):
+        if self.cache is not None:
+            self.cache.put(key, kind, reply)
 
     # -- Muse Voice Transcribe -----------------------------------------------------------------
 
     def _asr(self, wav, mode, keywords=None):
         seconds = wav_seconds(wav)
         cost = PRICES.get(self.asr_model, {}).get('audio_hour', 0.18) * max(seconds, 1.0) / 3600
-        self.budget.check(cost, 'transcribe')
         settings = {'model': self.asr_model, 'mode': mode, 'audioEncoding': 'WAV'}
         if keywords:
             settings['keywords'] = list(keywords)[:20]
+        key = cache_key('asr', json.dumps(settings, sort_keys=True), wav)
+        hit = self._cached(key)
+        if hit is not None:
+            return hit
         boundary = 'SoundScope' + uuid.uuid4().hex
         body = (f'--{boundary}\r\nContent-Disposition: form-data; name="request"\r\n'
                 f'Content-Type: application/json\r\n\r\n{json.dumps(settings)}\r\n'
                 f'--{boundary}\r\nContent-Disposition: form-data; name="audio"; filename="clip.wav"\r\n'
                 'Content-Type: audio/wav\r\n\r\n').encode() + wav + f'\r\n--{boundary}--\r\n'.encode()
-        result = self._post('/asr/transcribe', body, 'multipart/form-data; boundary=' + boundary)
-        self.budget.spend(cost, 'transcribe')  # failed requests are not billed
-        if not isinstance(result, dict) or not isinstance(result.get('transcript'), str):
-            raise MetaError('no transcript in the reply')
+        result = self._attempt('transcribe', cost, lambda: self._post(
+            '/asr/transcribe', body, 'multipart/form-data; boundary=' + boundary))
+        self.budget.spend(cost, 'transcribe')  # answered (HTTP errors are not billed)
+        result = check_reply(result, ASR_SCHEMA)
+        self._remember(key, 'transcribe', result)
         return result
 
     def transcribe(self, wav, keywords=None):
@@ -391,27 +572,36 @@ class Meta:
         price = PRICES.get(model, PRICES['muse-spark-1.3'])
         tokens_in = _text_tokens(content) + (_text_tokens(system) if system else 0)
         worst = tokens_in * price['input'] + max_tokens * price['output']
-        self.budget.check(worst, kind)
         messages = ([{'role': 'system', 'content': system}] if system else []) + [{'role': 'user', 'content': content}]
         payload = {'model': model, 'messages': messages, 'max_tokens': max_tokens,
                    'reasoning_effort': os.environ.get('META_REASONING_EFFORT') or effort,
                    'response_format': {'type': 'json_schema',
                                        'json_schema': {'name': name, 'strict': True, 'schema': schema}}}
-        result = self._post('/chat/completions', json.dumps(payload).encode())
-        cost = worst  # failed requests are not billed; answered ones cost what the reply reports
+        body = json.dumps(payload).encode()
+        key = cache_key('chat', body)
+        hit = self._cached(key)
+        if hit is not None:  # the same question with the same pictures: free
+            return hit
+        result = self._attempt(kind, worst, lambda: self._post('/chat/completions', body))
+        cost = worst  # answered: costs what the reply reports (HTTP errors are not billed)
         usage = result.get('usage') if isinstance(result, dict) else None
         if isinstance(usage, dict) and 'prompt_tokens' in usage:
-            cost = (usage.get('prompt_tokens', 0) * price['input']
-                    + usage.get('completion_tokens', 0) * price['output'])
+            try:
+                cost = (float(usage.get('prompt_tokens', 0)) * price['input']
+                        + float(usage.get('completion_tokens', 0)) * price['output'])
+            except (TypeError, ValueError):
+                cost = worst
+            cost = cost if math.isfinite(cost) and cost >= 0 else worst
         self.budget.spend(cost, kind)
         try:
             if result['choices'][0].get('finish_reason') == 'length':
                 raise MetaError('Muse Spark ran out of tokens before answering; raise max_tokens')
             reply = json.loads(result['choices'][0]['message']['content'])
-        except (KeyError, IndexError, TypeError, ValueError):
+        except (KeyError, IndexError, TypeError, AttributeError, ValueError):
             raise MetaError('Muse Spark did not return the expected JSON') from None
-        if not isinstance(reply, dict) or set(reply) != set(schema['required']):
-            raise MetaError('Muse Spark returned JSON with the wrong fields')
+        # Every field is checked against the schema; a confidence slightly past 0..1 is clamped.
+        reply = check_reply(reply, schema, clamp=True)
+        self._remember(key, kind, reply)
         return reply
 
     def sound_matches(self, wav, target, sheet=None):
@@ -484,25 +674,34 @@ class Meta:
         """SAM 3.1 with one positive point at the pixel the sound picked -> list of polygons
         (each an (N, 2) int array in image pixels) whose mask contains that pixel."""
         cost = PRICES.get(self.sam_model, {}).get('image', 0.0025)
-        self.budget.check(cost, 'outline')
         prompt = sam_point_prompt(width, height, u, v)
         payload = {'model': self.sam_model, 'stream': True,
                    'input': [{'type': 'message', 'role': 'user',
                               'content': [{'type': 'input_text', 'text': prompt},
                                           {'type': 'input_image', 'image_url': jpeg_data_url(jpeg)}]}]}
+        body = json.dumps(payload).encode()
+        key = cache_key('sam', body)
+        hit = self._cached(key)
+        if hit is not None:
+            return [np.asarray(poly, np.int32) for poly in hit]
         text = []
-        with self._open('/responses', json.dumps(payload).encode(), 'application/json',
-                        'text/event-stream', timeout) as response:
+        with self._attempt('outline', cost, lambda: self._open('/responses', body, 'application/json',
+                                                               'text/event-stream', timeout)) as response:
             self.budget.spend(cost, 'outline')  # accepted: billed per image
-            for event in sse_events(response):
-                kind = event.get('type', '')
-                if kind == 'response.output_text.delta':
-                    text.append(event.get('delta', ''))
-                elif kind in ('response.failed', 'error'):
-                    raise MetaError(f'SAM 3.1 failed: {event.get("error") or event}')
-                elif kind == 'response.completed':
-                    break
-        return sam_polygons(''.join(text), u, v)
+            try:
+                for event in sse_events(response):
+                    kind = event.get('type', '')
+                    if kind == 'response.output_text.delta':
+                        text.append(str(event.get('delta', '')))
+                    elif kind in ('response.failed', 'error'):
+                        raise MetaError(f'SAM 3.1 failed: {str(event.get("error") or event)[:200]}')
+                    elif kind == 'response.completed':
+                        break
+            except (OSError, http.client.HTTPException) as exc:
+                raise MetaError(f'the SAM 3.1 stream broke off ({type(exc).__name__}); no retry was made') from None
+        polygons = check_polygons(sam_polygons(''.join(text), u, v), width, height)
+        self._remember(key, 'outline', [poly.tolist() for poly in polygons])
+        return polygons
 
 
 def sam_point_prompt(width, height, u, v):
