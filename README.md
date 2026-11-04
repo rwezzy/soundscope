@@ -128,3 +128,16 @@ turn limits stay in `arm_config.toml`. Calibration (C) saves into the active pro
 Recordings, the sound memory, your examples and the Meta usage log stay on this computer and are
 git-ignored. Captions only run with `--meta` or `--captions`. Context and object checks are not
 sent for speech (the crop would show the person talking).
+
+## Credits: ideas ported from the parallel version
+
+The `soundscope-ultimate` branch builds on soundscope-v2 and ports these parts of the parallel
+SoundScope version (`soundscope_parallel`, built alongside this one with Codex):
+- 8 s event cap, last-second final direction for a source that moved (`doa.Tracker`) and
+  sample-accurate audio clips (`arm_follow.Listener`); tests adapted from its `test_stream_segments.py`.
+- Pairing each sound with the camera frame nearest its onset, within 150 ms (its `retain_completed`).
+- SQLite reply cache, one HTTP attempt per call and reply validation (its `semantic_meta.py`),
+  kept inside this version's dollar budget.
+- Direction and loudness filters in search (its `sound_events.py`).
+
+Not ported yet: its browser Studio with the hardware-free demo mode, and its geometry transforms.
