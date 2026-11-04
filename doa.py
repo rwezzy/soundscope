@@ -12,6 +12,9 @@ SRP-PHAT (steered response power with phase transform), tuned for faint and far 
   the last few seconds got louder (a heater or fan switching on after calibration), that is new
   background and the floor rises at once, instead of one endless "sound" swallowing every real one.
   Claps, rings and speech all have gaps, so their quiet moments keep the floor where it was.
+- as a safety net, a sound still going after 8 s is reported and the rest starts as a new sound,
+  and a source that moved during a long sound is placed where its last second came from
+  (both from the parallel version, soundscope_parallel).
 """
 from collections import deque
 
@@ -145,11 +148,31 @@ class Localizer:
 
 
 class Tracker:
-    """Streaming detector: follows the room's noise floor, spots sounds, and localizes each one."""
+    """Streaming detector: follows the room's noise floor, spots sounds, and localizes each one.
+
+    A finished sound also says exactly which samples it covers (start_sample..end_sample, counted
+    from the first frame pushed, frame i ending at sample i * HOP), so the listener can cut its
+    audio to the sample. Two bounds from the parallel version (soundscope_parallel) keep a busy room
+    from turning into one endless sound:
+    - max_event_s: a sound still going after this long is reported (final_reason 'segment_limit')
+      and the next part starts as a new sound, without pretending the room went quiet;
+    - final_window_s: when the last second alone is a clear fix pointing more than moved_deg away
+      from the whole sound's direction (a talker who walked), the final direction is that last
+      second's. Otherwise the whole sound's evidence is kept: summing it is what keeps faint, far
+      sounds sharp, and it holds the clean first arrival.
+    """
 
     def __init__(self, loc, threshold_db=0.5, memory_s=0.6, gap_s=0.5, update_s=0.15,
-                 min_window_s=3.0, min_bias=1.1, min_smooth=0.9):
+                 min_window_s=3.0, min_bias=1.1, min_smooth=0.9,
+                 max_event_s=8.0, final_window_s=1.0, moved_deg=20.0, moved_z=12.0):
         fps = FS / HOP
+        if max_event_s < 3 * HOP / FS or final_window_s < N_FFT / FS:
+            raise ValueError('max_event_s / final_window_s too short to hold any acoustic evidence')
+        self.max_event_frames = max(3, int(max_event_s * fps))
+        # Frames whose full STFT support (each reaches N_FFT samples back) fits in final_window_s.
+        self.final_window_frames = max(1, int((final_window_s * FS - N_FFT) // HOP) + 1)
+        self.moved_cos, self.moved_z = float(np.cos(np.radians(moved_deg))), moved_z
+        self.frame_index = 0                        # frames pushed so far; frame i ends at sample i * HOP
         self.loc = loc
         self.threshold = 10 ** (threshold_db / 10)
         self.decay = np.exp(-1 / (memory_s * fps))
@@ -175,16 +198,29 @@ class Tracker:
     def _new_event(self):
         shape = (len(self.loc.pairs), N_FFT // 2 + 1)
         self.run = [np.zeros(shape, complex), np.zeros(shape[1]), np.zeros(shape[1])]
+        self._new_segment()
+
+    def _new_segment(self):
+        """Fresh totals for the sound being reported; the running estimate (run) carries on."""
+        shape = (len(self.loc.pairs), N_FFT // 2 + 1)
         self.event = [np.zeros(shape, complex), np.zeros(shape[1]), np.zeros(shape[1])]
+        self.window = deque()                       # (frame index, evidence) within the last final_window_s
+        self.first_index = self.last_index = None
         self.frames = 0
         self.ratios = []
 
-    def _add(self, X, w):
+    def _add(self, X, w, index):
         new = self.loc.evidence(X[None], w)
         for run, event, n in zip(self.run, self.event, new):
             run *= self.decay
             run += n
             event += n
+        self.window.append((index, new))
+        while index - self.window[0][0] >= self.final_window_frames:
+            self.window.popleft()
+        if self.first_index is None:
+            self.first_index = index
+        self.last_index = index
         self.frames += 1
 
     def _result(self, acc):
@@ -195,8 +231,35 @@ class Tracker:
             r['evidence'] = tuple(a.copy() for a in acc)  # lets callers score any 3D point (srp_points)
         return r
 
+    @staticmethod
+    def _span(first, last):
+        """Samples [start, end) covered by frames first..last (frame i ends at sample i * HOP)."""
+        return max(0, first * HOP - N_FFT), last * HOP
+
+    def _final(self, reason):
+        """The finished sound, with where its audio and its direction's evidence lie in the stream."""
+        r = self._result(self.event)
+        if r is None:
+            return None
+        first, used = self.first_index, 'whole sound'
+        if self.window and self.window[0][0] > self.first_index:  # longer than the final window
+            acc = [sum((n[i] for _, n in self.window), np.zeros_like(a)) for i, a in enumerate(self.event)]
+            recent = self.loc.peak(*acc)
+            if (recent is not None and recent['z'] >= self.moved_z
+                    and float(np.dot(recent['direction'], r['direction'])) < self.moved_cos):
+                for key in ('azimuth', 'elevation', 'direction', 'coherence', 'z'):
+                    r[key] = recent[key]  # it moved: report where it is now
+                r['evidence'] = tuple(a.copy() for a in acc)
+                first, used = self.window[0][0], 'last 1 s (the source moved)'
+        r['start_sample'], r['end_sample'] = self._span(self.first_index, self.last_index)
+        r['evidence_start_sample'], r['evidence_end_sample'] = self._span(first, self.last_index)
+        r['segment_seconds'] = (self.last_index - self.first_index + 1) * HOP / FS
+        r['final_reason'], r['final_evidence'] = reason, used
+        return r
+
     def push(self, X):
         """Feed one frame's spectrum (mics, bins). Returns None, ('update', result) or ('end', result)."""
+        self.frame_index += 1
         loc = self.loc
         P = loc.power(X)
         if loc.noise is None:
@@ -212,18 +275,22 @@ class Tracker:
         if active:
             if self.quiet >= self.gap:  # a new sound: start fresh, keeping its onset
                 self._new_event()
-                for Xr, wr in self.recent:
-                    self._add(Xr, wr)
+                for Xr, wr, ir in self.recent:
+                    self._add(Xr, wr, ir)
             self.quiet = 0
-            self._add(X, w)
+            self._add(X, w, self.frame_index)
             self.ratios.append(ratio)
-            if self.frames >= 3 and self.frames % self.update_every == 0:
+            if self.frame_index - self.first_index + 1 >= self.max_event_frames:  # still going after the cap:
+                # report this part; the rest is a new sound
+                out = ('end', self._final('segment_limit'))
+                self._new_segment()
+            elif self.frames >= 3 and self.frames % self.update_every == 0:
                 out = ('update', self._result(self.run))
         else:
             self.quiet += 1
             if self.quiet == self.gap and self.frames >= 3:
-                out = ('end', self._result(self.event))
-        self.recent.append((X, w))
+                out = ('end', self._final('quiet'))
+        self.recent.append((X, w, self.frame_index))
 
         if active:
             loc.noise = np.where(P > loc.noise, loc.noise * self.creep, loc.noise + self.follow * (P - loc.noise))

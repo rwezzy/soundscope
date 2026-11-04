@@ -100,15 +100,26 @@ def sound_level(x):
     return {'rms_dbfs': to_db(power.max()), 'peak_dbfs': to_db(np.abs(x).max() ** 2)}
 
 
+CLIP_BEFORE_S = 0.3   # audio kept before a sound's first evidence frame (its attack)
+CLIP_AFTER_S = 0.45   # and after its last active frame (its decay); the end fires 0.5 s later anyway
+CLIP_MAX_S = 9.0      # a capped 8 s sound plus those margins
+
+
 class Listener(threading.Thread):
     """Bounded mic worker. Sound times are monotonic capture times, never queue-arrival times.
 
     ``event_id`` is stable across a sound's updates/end. ``observed_at`` is the last
     tracker-active frame's capture time; a quiet tail never refreshes it. Diagnostics
     have kind ``warning``/``error`` and a message, without a sound ``fix``.
+
+    A finished sound's audio (wav, speech_wav, level) is cut by processed sample index, from just
+    before its first evidence frame to just after its last active one, never by callback arrival
+    time or an assumed tail length (from the parallel version). clip_start_at/clip_end_at are the
+    capture times of its first and last sample; a sound longer than the tracker's cap (8 s) comes
+    in parts with final_reason 'segment_limit'.
     """
 
-    def __init__(self, post, keep_s=8.0, updates=False, *, queue_blocks=32, input_timeout=3.0, threshold_db=0.5):
+    def __init__(self, post, keep_s=12.0, updates=False, *, queue_blocks=32, input_timeout=3.0, threshold_db=0.5):
         super().__init__(daemon=True)
         if queue_blocks < 1 or keep_s <= 0 or input_timeout <= 0:
             raise ValueError('Listener queue, history, and input timeout must be positive.')
@@ -221,6 +232,7 @@ class Listener(threading.Thread):
             frame, pending = np.zeros((N_FFT, len(self.chans))), np.zeros((0, len(self.chans)))
             previous_sequence = -1
             event_id, active_event, observed_at, onset_at = 0, None, None, None
+            observed_sample = None  # stream sample index at observed_at
             with sd.InputStream(device=self.dev, channels=CHANNELS, samplerate=FS, dtype='float32',
                                 callback=self._capture):
                 self.ready.set()
@@ -242,6 +254,7 @@ class Listener(threading.Thread):
                         pending = pending[:0]
                         self.pos = 0  # the retained WAV must not bridge missing audio either
                         active_event, observed_at, onset_at = None, None, None
+                        observed_sample = None
                     previous_sequence = sequence
                     self._keep(block)
                     pending = np.concatenate([pending, block[:, self.chans]])
@@ -252,6 +265,7 @@ class Listener(threading.Thread):
                         out = tracker.push(loc.stft(frame)[0])
                         if tracker.quiet == 0:  # Tracker adds evidence only on active frames
                             observed_at = captured_at - len(pending) / FS
+                            observed_sample = self.pos - len(pending)  # == the tracker's frame end
                             if active_event is None or was_quiet:
                                 event_id += 1
                                 active_event, onset_at = event_id, observed_at
@@ -264,13 +278,8 @@ class Listener(threading.Thread):
                                  'event_id': active_event, 'observed_at': observed_at,
                                  'onset_at': onset_at, 'emitted_at': time.monotonic()}
                         if ended:
-                            clip = self._recent(min(out[1]['seconds'] + 0.9, 6.0))  # the sound + its quiet tail
-                            raw = clip[:, self.chans].mean(axis=1)
-                            event['wav'] = wav_bytes(raw)
-                            event['level'] = sound_level(raw)          # before wav_bytes normalizes it
-                            event['speech_wav'] = wav_bytes(clip[:, ASR_CHANNEL])
-                            event['clip_end_at'] = captured_at         # capture time of the clip's last sample
-                            event['clip_seconds'] = len(clip) / FS
+                            event.update(self._sound_audio(out[1], self.pos - len(pending),
+                                                           observed_at, observed_sample))
                             event['emitted_at'] = time.monotonic()
                             self.post(event)
                             active_event, observed_at, onset_at = None, None, None
@@ -303,9 +312,43 @@ class Listener(threading.Thread):
                 self.voice = None
                 done.set()
 
-    def _recent(self, seconds):
-        n = min(int(seconds * FS), self.pos, len(self.buf))
-        return self.buf[(self.pos - n + np.arange(n)) % len(self.buf)]
+    def _sample_range(self, start, end):
+        """Stream samples [start, end) that the ring buffer still holds: (clip, start, end) actually used."""
+        oldest = max(0, self.pos - len(self.buf))
+        actual_end = max(oldest, min(int(end), self.pos))
+        actual_start = max(oldest, min(int(start), actual_end))
+        return (self.buf[np.arange(actual_start, actual_end) % len(self.buf)].copy(),
+                actual_start, actual_end)
+
+    def _sound_audio(self, fix, processed, observed_at, observed_sample):
+        """Clip, loudness and timing of one finished sound, cut by stream sample index.
+
+        processed: samples the tracker has consumed (later audio is still pending, so it is left out).
+        Times map through the last active frame: sample observed_sample was captured at observed_at.
+        """
+        end = int(fix.get('end_sample', fix.get('evidence_end_sample', observed_sample)))
+        start = int(fix.get('start_sample', fix.get('evidence_start_sample',
+                                                     end - int(fix.get('seconds', 0.0) * FS))))
+        want_end = min(end + int(CLIP_AFTER_S * FS), processed)
+        want_start = max(0, start - int(CLIP_BEFORE_S * FS), want_end - int(CLIP_MAX_S * FS))
+        clip, a, b = self._sample_range(want_start, want_end)
+
+        def at(sample):  # capture time of a stream sample
+            return observed_at + (sample - observed_sample) / FS
+
+        raw = clip[:, self.chans].mean(axis=1)
+        audio = {'wav': wav_bytes(raw) if len(raw) else None,
+                 'level': sound_level(raw),  # before wav_bytes normalizes it
+                 'speech_wav': wav_bytes(clip[:, ASR_CHANNEL]) if len(clip) else None,
+                 'clip_start_at': at(a), 'clip_end_at': at(b), 'clip_seconds': (b - a) / FS,
+                 'sound_started_at': at(start), 'sound_ended_at': at(end),
+                 'audio_complete': (a, b) == (want_start, want_end),
+                 'final_reason': fix.get('final_reason', 'quiet'),
+                 'segment_seconds': fix.get('segment_seconds', fix.get('seconds', 0.0))}
+        if 'evidence_start_sample' in fix:  # the stretch the reported direction came from
+            audio['evidence_started_at'] = at(fix['evidence_start_sample'])
+            audio['evidence_ended_at'] = at(fix['evidence_end_sample'])
+        return audio
 
     def record_command(self, seconds=4.0):
         """Record a spoken command from the speech channel; sounds are ignored meanwhile."""
