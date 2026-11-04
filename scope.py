@@ -51,6 +51,8 @@ CHECK_S = 8.0        # how long a sound stays on screen while Muse Spark is stil
 AFTER_VERDICT_S = 3.0
 CAPTION_S = 6.0
 YAW_FILE = None      # set from the mount profile, so calibration saves where it was loaded from
+PAIR_S = 0.15        # a sound and a camera frame pair up only if they are this close in time
+BEFORE_S = 0.25      # the "before" crop shows the spot this long before the sound began
 
 
 def score_view(loc, gcc, depth_mm, k, cfg, step=GRID_STEP):
@@ -607,6 +609,69 @@ def save_snapshot(out, frame, depth, k, cfg, ev, loc, *, frame_at=None):
     return png
 
 
+class FrameHistory:
+    """Recent RGB-D frames, so each finished sound pairs with the frame nearest its onset.
+
+    Idea from the parallel version (soundscope_parallel, retain_completed): a sound's report arrives
+    0.5 s or more after it began, so the frame on screen by then is not the one to save or show to
+    Meta. Here a sound pairs with the frame nearest its onset, and the frame nearest its end, only
+    within PAIR_S (150 ms); otherwise it keeps acoustic evidence alone, never a guessed picture or
+    range. Frames are kept by reference (the camera hands out fresh arrays and the renderer copies),
+    about keep_s of them, at most one per spacing_s. A long sound's final report can come 8.5 s
+    after its onset, so its onset and "before" frames are pinned the first time any report of that
+    sound (running update or final) shows up. Times are delivery times, not hardware-synchronized.
+    """
+
+    def __init__(self, keep_s=1.5, spacing_s=0.1, pair_s=PAIR_S, max_pinned=16):
+        self.keep_s, self.spacing_s, self.pair_s, self.max_pinned = keep_s, spacing_s, pair_s, max_pinned
+        self.frames = collections.deque()            # (time, frame, depth, intrinsics)
+        self.pinned = collections.OrderedDict()      # event id -> {'onset': entry, 'before': entry}
+
+    def add(self, now, frame, depth=None, k=None):
+        if self.frames and now - self.frames[-1][0] < self.spacing_s:
+            return
+        self.frames.append((now, frame, depth, k))
+        while now - self.frames[0][0] > self.keep_s:
+            self.frames.popleft()
+
+    def nearest(self, when, not_after=False):
+        """(time, frame, depth, k) closest to `when` and within pair_s, or None."""
+        if not isinstance(when, (int, float)) or not math.isfinite(when):
+            return None
+        pool = [f for f in self.frames if f[0] <= when] if not_after else self.frames
+        best = min(pool, key=lambda f: abs(f[0] - when), default=None)
+        return best if best is not None and abs(best[0] - when) <= self.pair_s else None
+
+    def pin(self, report):
+        """Hold a sound's onset frame (and the one just before it) from its first report on."""
+        eid = report.get('event_id')
+        if eid is None or eid in self.pinned:
+            return
+        onset = report.get('onset_at', report.get('observed_at'))
+        self.pinned[eid] = {'onset': self.nearest(onset),
+                            'before': self.nearest(onset - BEFORE_S, not_after=True)
+                            if isinstance(onset, (int, float)) else None}
+        while len(self.pinned) > self.max_pinned:
+            self.pinned.popitem(last=False)
+
+    def pair(self, report):
+        """Frames for a finished sound: {'onset', 'before', 'after'}, each an entry or None."""
+        self.pin(report)
+        got = self.pinned.pop(report.get('event_id'), None) or {}
+        return {'onset': got.get('onset'), 'before': got.get('before'),
+                'after': self.nearest(report.get('observed_at'))}
+
+
+def acoustic_view(report):
+    """What to save for a sound with no camera frame within PAIR_S: its direction, no picture or range."""
+    fix = report.get('fix') or {}
+    strong = fix.get('z', 0) >= 12 and fix.get('coherence', 0) >= 0.10
+    return {'quality': {'state': 'candidate' if strong else 'weak',
+                        'reason': f'Acoustic direction only; no camera frame within {PAIR_S * 1000:.0f} ms '
+                                  'of the sound.'},
+            'measured': False}
+
+
 class Session:
     """Sound memory, Meta features and on-screen results for one viewer run.
 
@@ -628,7 +693,7 @@ class Session:
         self.outlines = []                  # (polygons, until): SAM outlines drawn on their own
         self.tracks = {}                    # event id -> [(capture time, azimuth, elevation)]
         self.event_records = {}             # event id -> record id
-        self.frames = collections.deque(maxlen=24)  # (time, small frame, scale): ~5 s for "before" crops
+        self.history = FrameHistory()       # recent RGB-D frames, to pair sounds with their onset
         self.watch = []                     # sounds to alert on ("tell me when ...")
         self.alert = None                   # (text, until) banner
         self.meta, self.enricher = None, None
@@ -660,24 +725,10 @@ class Session:
             text += '  |  ' + self.meta.budget.short()
         return text
 
-    def remember_frame(self, now, frame):
-        """Keep a small copy every ~0.2 s, so a sound's spot can also be seen from just before it."""
-        if self.enricher is None or 'context' not in self.features:
-            return
-        if self.frames and now - self.frames[-1][0] < 0.2:
-            return
-        scale = min(1.0, 640.0 / frame.shape[1])
-        small = cv2.resize(frame, (int(frame.shape[1] * scale), int(frame.shape[0] * scale)),
-                           interpolation=cv2.INTER_AREA) if scale < 1 else frame.copy()
-        self.frames.append((now, small, scale))
-
-    def frame_before(self, when):
-        """(small frame, scale) captured closest to, but before, `when`; or (None, None)."""
-        older = [f for f in self.frames if f[0] <= when]
-        if not older:
-            return None, None
-        _, small, scale = older[-1]
-        return small, scale
+    def remember_frame(self, now, frame, depth=None, k=None):
+        """Keep recent frames, so each finished sound pairs with the frame nearest its onset."""
+        if self.active:
+            self.history.add(now, frame, depth, k)
 
     def add_watch(self, sound):
         sound = sound.strip()
@@ -690,6 +741,7 @@ class Session:
     def track(self, report):
         if not self.active or 'fix' not in report:
             return
+        self.history.pin(report)  # the sound's onset frame, before newer frames push it out
         try:
             az, el = camera_angles(report['fix']['direction'], self.cfg)
         except (KeyError, TypeError, ValueError):
@@ -699,8 +751,13 @@ class Session:
         if len(self.tracks) > 64:  # forget the oldest sounds' tracks
             self.tracks.pop(next(iter(self.tracks)))
 
-    def record(self, report, view, frame, outline=False, depth=None):
-        """Save one finished sound and hand it to the Meta worker. Never raises into the viewer."""
+    def record(self, report, view, frame, outline=False, depth=None, before=None, after=None):
+        """Save one finished sound and hand it to the Meta worker. Never raises into the viewer.
+
+        frame, depth: the camera frame paired with the sound's onset (None: acoustic evidence only).
+        after, before: frames as the sound ended (default: frame) and just before it began, for the
+        crops Muse Spark compares.
+        """
         if not self.active or not sound_memory.worth_remembering(report.get('fix') or {}):
             return None
         try:
@@ -725,20 +782,20 @@ class Session:
                         'clip_end_at': report.get('clip_end_at', report.get('observed_at', 0.0)),
                         'clip_seconds': report.get('clip_seconds', 0.0)}
                 pixel = rec['where']['pixel']
-                if pixel is not None and frame is not None and 'context' in self.features:
-                    relief = depth_relief_jpeg(depth, pixel) if depth is not None and is_dark(frame, pixel) else None
+                shot = after if after is not None else frame  # the spot as the sound ended
+                if pixel is not None and shot is not None and 'context' in self.features:
+                    relief = depth_relief_jpeg(depth, pixel) if depth is not None and is_dark(shot, pixel) else None
                     if relief is not None:  # night: shapes from the depth camera instead of a black crop
                         task.update(crop_jpeg=relief, crop_kind='depth')
                     else:
-                        task['crop_jpeg'] = crop_jpeg(frame, pixel)
-                        before, scale = self.frame_before(report.get('onset_at', report.get('observed_at', 0.0)) - 0.25)
+                        task['crop_jpeg'] = crop_jpeg(shot, pixel)
                         if before is not None:  # same spot, just before the sound began: what changed there?
-                            task['crop_before'] = crop_jpeg(before, (pixel[0] * scale, pixel[1] * scale))
-                if pixel is not None and frame is not None and 'outline' in self.features and \
+                            task['crop_before'] = crop_jpeg(before, pixel)
+                if pixel is not None and shot is not None and 'outline' in self.features and \
                         (outline or ('context' in self.features and 'crop_kind' not in task)):
                     # The whole picture rides along so SAM can outline the object when sound and sight
                     # agree (or right away for a found target). Not in night mode: nothing to outline.
-                    jpeg, size, small_pixel, scale = frame_jpeg(frame, pixel)
+                    jpeg, size, small_pixel, scale = frame_jpeg(shot, pixel)
                     task.update(outline=outline, frame_jpeg=jpeg, frame_size=size, pixel=small_pixel, scale=scale)
                 self.enricher.submit(task)
             return rec
@@ -913,6 +970,25 @@ def run(args, cfg):
                                                                  hunt, ui, sheet), daemon=True)
         meta_worker.start()
 
+    def record_finished(reports, shown=None, shown_view=None, current=None):
+        """Every finished sound goes to memory, shown or not, paired with the frames nearest its
+        onset and end (PAIR_S); with none that close it keeps its acoustic evidence only."""
+        for report in reports:
+            if report.get('kind') != 'sound' or 'fix' not in report or not session.active:
+                continue
+            pair = session.history.pair(report)
+            if pair['onset'] is None:
+                report_view, onset_frame, onset_depth = acoustic_view(report), None, None
+            else:
+                _, onset_frame, onset_depth, onset_k = pair['onset']
+                reuse = report is shown and shown_view is not None and onset_frame is current
+                report_view = shown_view if reuse else make_view(report, True, loc, onset_depth, onset_k, cfg)
+            rec = session.record(report, report_view, onset_frame, depth=onset_depth,
+                                 before=pair['before'][1] if pair['before'] else None,
+                                 after=pair['after'][1] if pair['after'] else None)
+            if rec is not None and report is shown and shown_view is not None:
+                shown_view['record_id'] = rec['id']
+
     try:
         # The camera starts first: its projector and USB traffic can add noise the mics hear, and the
         # listener must learn the room's noise floor with that noise already present.
@@ -947,6 +1023,8 @@ def run(args, cfg):
             got = cam.read()
             reports = list(pending(events))
             now = time.monotonic()  # includes callbacks posted while draining the queue
+            if got is not None and not paused:
+                session.remember_frame(now, *got)  # before this batch's sounds pin their onset frames
             if debug:
                 stats['loops'] += 1
                 stats['reports'] += len(reports)
@@ -981,6 +1059,8 @@ def run(args, cfg):
             if not process.is_alive():
                 raise RuntimeError('Microphone worker stopped; restart after checking its USB connection.')
             if got is None:
+                if not paused:  # a camera hiccup must not lose finished sounds
+                    record_finished(reports)
                 if now - last_frame_at > 5:
                     raise RuntimeError('No camera frames for 5 seconds; check its USB connection.')
                 if cv2.waitKey(1) & 0xFF == ord('q'):
@@ -995,11 +1075,11 @@ def run(args, cfg):
                 frame, depth, k = got
                 held = got
                 shape = frame.shape
-                session.remember_frame(now, frame)
                 ev = newest_sound(reports, now)
                 live = hunt['mode'] != 'paused' and hunt['found'] is None
+                shown = None  # the report drawn this time, if any
                 if ev is not None and ev['observed_at'] >= last_timestamp and live:
-                    latest = ev
+                    shown = latest = ev
                     last_timestamp = ev['observed_at']
                     final = ev['kind'] == 'sound'
                     view = make_view(ev, final, loc, depth, k, cfg)
@@ -1014,14 +1094,7 @@ def run(args, cfg):
                             and time.monotonic() - ev['observed_at'] <= MAX_AGE_S
                             and (meta_worker is None or not meta_worker.is_alive())):
                         start_check(ev, view)
-                for report in reports:  # every finished sound goes to memory, shown or not
-                    if report.get('kind') != 'sound' or 'fix' not in report or not session.active:
-                        continue
-                    shown = report is ev and view is not None and live
-                    report_view = view if shown else make_view(report, True, loc, depth, k, cfg)
-                    rec = session.record(report, report_view, frame, depth=depth)
-                    if rec is not None and shown:
-                        view['record_id'] = rec['id']
+                record_finished(reports, shown, view, frame)
                 if hunt['found'] is not None and not hunt['found'].get('outline_requested'):
                     session.outline_found(hunt['found'], evidence_frame[0] if evidence_frame else frame)
             else:
