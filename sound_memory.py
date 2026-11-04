@@ -502,27 +502,144 @@ SYNONYMS = {'ring': {'ringtone', 'phone', 'bell', 'alarm', 'beep', 'tonal'}, 'ph
             'beep': {'tonal', 'alarm'}, 'door': {'knock', 'slam'}, 'music': {'tonal', 'song'}}
 
 
-def local_search(question, records, now=None, limit=5):
-    """Keyword + synonym + recency ranking over records; works with no network at all."""
-    now = time.time() if now is None else now
-    window = time_window(question, now)
-    pool = [r for r in records if window is None or window[0] <= r['epoch'] <= window[1]]
-    want = {_stem(t) for t in _tokens(question)}
+# Direction and loudness filters (idea from the parallel version, soundscope_parallel). They are hard
+# filters: "phone ringing on the left" never returns a phone on the right. Sides use the same angles
+# as direction_words(); a sound whose direction was judged weak never matches a side.
+SIDES = {'left': lambda az, el: az < -8, 'right': lambda az, el: az > 8,
+         'far left': lambda az, el: az <= -60, 'far right': lambda az, el: az >= 60,
+         'slightly left': lambda az, el: -25 < az < -8, 'slightly right': lambda az, el: 8 < az < 25,
+         'ahead': lambda az, el: abs(az) < 25, 'behind': lambda az, el: abs(az) >= 100,
+         'above': lambda az, el: el is not None and el > 15, 'below': lambda az, el: el is not None and el < -15}
+LOUD_SHARE = 1 / 3  # "loud" / "quiet": the loudest / quietest third of the sounds searched
+
+
+def query_filters(question):
+    """Direction and loudness asked for in plain words -> (filters, question without those words).
+
+    filters may hold 'side' (a SIDES key), 'loudness' ('loud' or 'quiet', relative to the sounds
+    searched: the raw recording level is uncalibrated, so fixed dBFS cut-offs mean little),
+    'order' ('loudest' or 'quietest') and exact cut-offs 'min_dbfs'/'max_dbfs' (raw level) or
+    'min_db'/'max_db' (over the room noise), from e.g. "above -80 dBFS" or "over 10 dB".
+    """
+    q, f = ' ' + question.lower() + ' ', {}
+
+    def cut(pattern):
+        nonlocal q
+        m = re.search(pattern, q)
+        if m:
+            q = q[:m.start()] + ' ' + q[m.end():]
+        return m
+
+    m = cut(r'\b(over|above|under|below|louder than|quieter than|at least|at most|more than|less than)\s+'
+            r'(-?\d+(?:\.\d+)?)\s*(dbfs|db)\b')  # numbers first: "above -80 dBFS" is not a direction
+    if m:
+        bound = 'min' if m.group(1) in ('over', 'above', 'louder than', 'at least', 'more than') else 'max'
+        f[f"{bound}_{m.group(3)}"] = float(m.group(2))
+    m = cut(r'\b(loudest|quietest|faintest|softest)\b')
+    if m:
+        f['order'] = 'loudest' if m.group(1) == 'loudest' else 'quietest'
+    m = cut(r'\b(loud|louder|noisy|booming|quiet|quieter|faint|fainter|soft|softer)\b')
+    if m:
+        f['loudness'] = 'loud' if m.group(1) in ('loud', 'louder', 'noisy', 'booming') else 'quiet'
+    m = (cut(r'\b(?:on|to|from|at|toward|towards|in)\s+(?:the\s+|my\s+|your\s+)?(?:(far|slightly)\s+)?(left|right)\b')
+         or cut(r'\b(?:(far|slightly)\s+)?(left|right)(?:\s+side|\s+hand|-hand)\b')
+         or cut(r'\b(far|slightly)\s+(left|right)\b'))
+    if m:
+        f['side'] = ' '.join(w for w in m.groups() if w)
+    elif cut(r'\b(?:straight\s+ahead|ahead|in\s+front|center|centre|middle)\b'):
+        f['side'] = 'ahead'
+    elif cut(r'\bbehind\b'):
+        f['side'] = 'behind'
+    elif cut(r'\b(?:above|overhead|from\s+above)\b'):
+        f['side'] = 'above'
+    elif cut(r'\b(?:below|from\s+below)\b'):
+        f['side'] = 'below'
+    return f, ' '.join(q.split())
+
+
+def _level(record, measure):
+    value = (record.get('loudness') or {}).get(measure)
+    return float(value) if isinstance(value, (int, float)) and math.isfinite(value) else None
+
+
+def apply_filters(records, filters):
+    """Records that pass the direction and loudness filters. 'loud'/'quiet' compare each sound
+    with all the given records (the loudest / quietest third), by raw level when known, else by
+    level over the room noise."""
+    if not filters:
+        return list(records)
+    measure = 'rms_dbfs' if any(_level(r, 'rms_dbfs') is not None for r in records) else 'snr_db'
+    levels = sorted(v for v in (_level(r, measure) for r in records) if v is not None)
+    k = max(1, math.ceil(len(levels) * LOUD_SHARE))
+    loud_cut, quiet_cut = (levels[-k], levels[k - 1]) if levels else (None, None)
+    side = SIDES.get(filters.get('side'))
+    out = []
+    for r in records:
+        w = r.get('where') or {}
+        if side is not None:
+            az = w.get('azimuth_deg')
+            if az is None or w.get('quality') == 'weak' or not side(az, w.get('elevation_deg')):
+                continue
+        lv, snr = _level(r, measure), _level(r, 'snr_db')
+        if filters.get('loudness') and (lv is None or (lv < loud_cut if filters['loudness'] == 'loud'
+                                                       else lv > quiet_cut)):
+            continue
+        dbfs = _level(r, 'rms_dbfs')
+        if ('min_dbfs' in filters or 'max_dbfs' in filters) and (
+                dbfs is None or dbfs < filters.get('min_dbfs', -math.inf) or dbfs > filters.get('max_dbfs', math.inf)):
+            continue
+        if ('min_db' in filters or 'max_db' in filters) and (
+                snr is None or snr < filters.get('min_db', -math.inf) or snr > filters.get('max_db', math.inf)):
+            continue
+        out.append(r)
+    if filters.get('order'):  # loudest / quietest first
+        sign = -1 if filters['order'] == 'loudest' else 1
+        out.sort(key=lambda r: sign * (_level(r, measure) if _level(r, measure) is not None else -sign * 1e9))
+    return out
+
+
+def filter_words(filters):
+    """The filters in a few words, for answers: 'on the left, loud'."""
+    bits = []
+    if filters.get('side'):
+        bits.append({'ahead': 'ahead', 'behind': 'behind', 'above': 'above', 'below': 'below'}.get(
+            filters['side'], f"on the {filters['side']}"))
+    bits += [w for w in (filters.get('loudness'), filters.get('order')) if w]
+    for key, text in (('min_dbfs', 'at least {} dBFS'), ('max_dbfs', 'at most {} dBFS'),
+                      ('min_db', 'at least {} dB over the room'), ('max_db', 'at most {} dB over the room')):
+        if key in filters:
+            bits.append(text.format(f'{filters[key]:g}'))
+    return ', '.join(bits)
+
+
+def _rank(question, pool, now, limit, order=None):
+    """Keyword + synonym + recency ranking (order: keep the loudest/quietest order of the pool)."""
+    want = {_stem(t) for t in _tokens(question) if not t.isdigit()}  # "last 10 minutes" is the window
     for t in list(want):
         want |= {_stem(s) for s in SYNONYMS.get(t, ())}
     scored = []
-    for r in pool:
+    for i, r in enumerate(pool):
         have = {_stem(t) for t in _tokens(record_text(r))}
         overlap = len(want & have)
         if want and overlap == 0:
             continue
         recency = math.exp(-(now - r['epoch']) / 3600)
-        loud = 'loud' in want and (r.get('loudness') or {}).get('snr_db') or 0
-        scored.append((overlap + 0.3 * recency + 0.01 * loud, r))
-    if not want:  # "what happened in the last 5 minutes": everything in the window, newest first
+        scored.append((-i if order else overlap + 0.3 * recency, r))
+    if not want and not order:  # "what happened in the last 5 minutes": everything in the window, newest first
         scored = [(r['epoch'], r) for r in pool]
     scored.sort(key=lambda item: item[0], reverse=True)
     return [r for _, r in scored[:limit]]
+
+
+def local_search(question, records, now=None, limit=5, filters=None):
+    """Keyword + synonym + recency ranking over records, with direction and loudness filters
+    from the question (or given as filters); works with no network at all."""
+    now = time.time() if now is None else now
+    found, rest = query_filters(question)
+    filters = {**found, **(filters or {})}
+    window = time_window(question, now)
+    pool = apply_filters([r for r in records if window is None or window[0] <= r['epoch'] <= window[1]], filters)
+    return _rank(rest, pool, now, limit, filters.get('order'))
 
 
 def table(records, now=None):
@@ -553,23 +670,33 @@ def table(records, now=None):
     return '\n'.join(lines)
 
 
-def search(question, memory_or_records, meta=None, now=None, limit=5, max_rows=150):
+def search(question, memory_or_records, meta=None, now=None, limit=5, max_rows=150, filters=None):
     """Answer a question about past sounds with a grounded sentence.
 
-    With meta (Muse Spark), the model reads a compact table of the records and picks the matching
-    ids plus a short answer; ids it invents are dropped. Without meta (or if the call fails or the
-    budget is used up), a local keyword search answers. Either way the matches are rendered from
-    the stored facts by phrase(), so where/when/how loud never come from the model's imagination.
+    Direction and loudness asked for ("on the left", "loud", "above -80 dBFS"; or given as filters)
+    narrow the records first, so neither answer can ignore them, and no Meta request is made when
+    nothing passes. With meta (Muse Spark), the model reads a compact table of the records and picks
+    the matching ids plus a short answer; ids it invents are dropped. Without meta (or if the call
+    fails or the budget is used up), a local keyword search answers. Either way the matches are
+    rendered from the stored facts by phrase(), so where/when/how loud never come from the model.
     """
     now = time.time() if now is None else now
     records = memory_or_records.recent(5000) if hasattr(memory_or_records, 'recent') else list(memory_or_records)
     if not records:
         return {'answer': 'No sounds recorded yet.', 'matches': [], 'source': 'local'}
+    found, rest = query_filters(question)
+    filters = {**found, **(filters or {})}
     window = time_window(question, now)
     pool = [r for r in records if window is None or window[0] <= r['epoch'] <= window[1]] or records
+    if filters:
+        pool = apply_filters(pool, filters)
+        if not pool:
+            return {'answer': f'No sound in memory matches: {filter_words(filters)}'
+                              + (' for that time.' if window else '.'), 'matches': [], 'source': 'local',
+                    'filters': filters}
     if meta is not None:
         try:
-            rows = pool[-max_rows:]
+            rows = sorted(pool, key=lambda r: r['epoch'])[-max_rows:]  # the table runs oldest to newest
             reply = meta.answer_query(question, table(rows, now),
                                       datetime.fromtimestamp(now).strftime('%A %Y-%m-%d %H:%M:%S'))
             by_id = {r['id']: r for r in rows}
@@ -585,14 +712,16 @@ def search(question, memory_or_records, meta=None, now=None, limit=5, max_rows=1
             fallback = ''
     else:
         fallback = ''
-    matches = local_search(question, pool, now, limit)
+    local_pool = [r for r in pool if window is None or window[0] <= r['epoch'] <= window[1]]
+    matches = _rank(rest, local_pool, now, limit, filters.get('order'))
+    note = f' (filtered: {filter_words(filters)})' if filters else ''
     if not matches:
-        return {'answer': 'No matching sound in memory' + (' for that time.' if window else '.') + fallback,
-                'matches': [], 'source': 'local'}
+        return {'answer': 'No matching sound in memory' + (' for that time' if window else '') + note + '.'
+                          + fallback, 'matches': [], 'source': 'local', 'filters': filters}
     answer = phrase(matches[0], now)
     if len(matches) > 1:
         answer += f' ({len(matches) - 1} more match{"es" if len(matches) > 2 else ""}.)'
-    return {'answer': answer + fallback, 'matches': matches, 'source': 'local'}
+    return {'answer': answer + note + fallback, 'matches': matches, 'source': 'local', 'filters': filters}
 
 
 # ---------------------------------------------------------------------------------------------

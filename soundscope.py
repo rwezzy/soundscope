@@ -2,6 +2,7 @@
 
   python soundscope.py search "when did the phone ring?"   Muse Spark answers from the memory
   python soundscope.py search "loud sounds in the last 10 minutes" --no-meta   free, local search
+  python soundscope.py search "what rang on the left?" --quiet       direction / loudness filters
   python soundscope.py digest --minutes 30                 Muse Spark summarizes what happened
   python soundscope.py map                                 picture: where every sound came from
   python soundscope.py log --last 20                       what was heard, one sentence each
@@ -36,10 +37,17 @@ def get_meta(args):
         return None
 
 
+def search_filters(args):
+    """--side / --loud / --quiet / --min-dbfs / --min-db, on top of what the question itself says."""
+    filters = {'side': getattr(args, 'side', None), 'loudness': getattr(args, 'loudness', None),
+               'min_dbfs': getattr(args, 'min_dbfs', None), 'min_db': getattr(args, 'min_db', None)}
+    return {k: v for k, v in filters.items() if v is not None}
+
+
 def cmd_search(args):
     memory = sound_memory.Memory(days=args.days)
     meta = get_meta(args)
-    result = sound_memory.search(args.question, memory, meta)
+    result = sound_memory.search(args.question, memory, meta, filters=search_filters(args))
     print(result['answer'])
     if result['matches']:
         print()
@@ -221,6 +229,15 @@ def main():
     s.add_argument('question')
     s.add_argument('--days', type=int, default=2, help='how many days of memory to search')
     s.add_argument('--no-meta', action='store_true', help='local search only (no Meta request)')
+    s.add_argument('--side', choices=sorted(sound_memory.SIDES),
+                   help='only sounds from there (the question can also say "on the left", "behind", ...)')
+    loud = s.add_mutually_exclusive_group()
+    loud.add_argument('--loud', dest='loudness', action='store_const', const='loud',
+                      help='only the loudest third of the sounds searched')
+    loud.add_argument('--quiet', dest='loudness', action='store_const', const='quiet',
+                      help='only the quietest third of the sounds searched')
+    s.add_argument('--min-dbfs', type=float, help='only sounds at least this loud in the raw recording (dBFS)')
+    s.add_argument('--min-db', type=float, help="only sounds at least this many dB over the room's noise")
     s = sub.add_parser('digest', help='Muse Spark summarizes what was heard')
     s.add_argument('--minutes', type=float, help='only the last N minutes (default: today)')
     s.add_argument('--days', type=int, default=1)
