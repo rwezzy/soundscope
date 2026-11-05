@@ -9,10 +9,15 @@
   python scope.py --target "keys jingling"   only highlight sounds Muse Spark hears as this
   python scope.py --record demo.mp4          also save the annotated video
 
-Keys: V = voice command, L = last sounds, C = three-position calibration, Enter = apply,
-Esc = cancel, H = heat map, D = diagnostics, Space = pause, S = evidence snapshot, Q = quit.
-Voice: press V and say "find my keys", "follow the phone ringing", "stop", "show everything",
-"when did the phone ring?", "who is talking?" or "what was that?".
+Keys: / = type a question ("when did my phone ring?") and rewind to it, V = ask or command by voice,
+R = rewind the last sound, N = name the last sound or a talker ("Speaker 1 is Keith"), Tab = next
+match while rewinding, Esc = back to live, L = last sounds, C = three-position calibration,
+Enter = apply, H = heat map, D = diagnostics, Space = pause, S = evidence snapshot, F = full screen,
+Q = quit. Click a sound in the list to rewind to it.
+Voice: press V and say "find my keys", "when did the phone ring?", "did speaker 1 say anything?",
+"speaker 1 is Keith", "that was my kettle", "who is talking?" or "what was that?".
+Every remembered sound keeps a short video clip (recordings/clips, git-ignored; --no-video-memory
+turns that off), so an answer can show the moment it happened.
 
 Visible 3D points are scored against the four microphones. The support region is a
 candidate, not a confirmed source. A depth contour is available in diagnostics.
@@ -41,6 +46,7 @@ from calibration import CalibrationSession, wrap_deg
 from localization_quality import assess
 import scope_ui
 import sound_memory
+import video_memory
 from insight import ASSIST_WATCH, FEATURES, Enricher
 from meta_api import COMMAND_WORDS, ENV_FILE, Meta, MetaError, load_env
 
@@ -279,7 +285,7 @@ def handle_voice(meta, wav, ui, hunt, ask=None):
     elif action == 'stop':
         hunt.update(target=None, mode='paused', found=None)
         what = 'paused'
-    elif action in ('search', 'who', 'describe', 'watch'):
+    elif action in ('search', 'who', 'describe', 'watch', 'label', 'name_speaker'):
         if ask is None:
             what = 'no sound memory in this session'
         else:
@@ -668,6 +674,12 @@ class Session:
         self.frames = collections.deque(maxlen=24)  # (time, small frame, scale): ~5 s for "before" crops
         self.watch = []                     # sounds to alert on ("tell me when ...")
         self.alert = None                   # (text, until) banner
+        self.wavs = collections.OrderedDict()  # record id -> WAV of recent sounds, to learn your names
+        self.replay_request = None          # (matches, answer) from a search, picked up by the viewer
+        self.answer = None                  # last answer shown in the ask bar
+        self.video = None
+        if self.memory is not None and getattr(args, 'video_memory', True):
+            self.video = video_memory.VideoMemory(Path(self.memory.folder) / 'clips').start()
         self.meta, self.enricher = None, None
         if self.features:
             self.meta = Meta()
@@ -755,6 +767,12 @@ class Session:
                                            mode=self.mode, now=started)
             if self.memory is not None:
                 self.memory.add(rec)
+            if self.video is not None:
+                self.video.mark(rec['id'], rec['epoch'])
+            if wav:
+                self.wavs[rec['id']] = wav
+                while len(self.wavs) > 60:
+                    self.wavs.popitem(last=False)
             self.event_records[report.get('event_id')] = rec['id']
             print(sound_memory.phrase(rec), flush=True)
             if self.enricher is not None:
@@ -840,6 +858,8 @@ class Session:
                 scale = payload.get('scale') or 1.0
                 polygons = [(np.asarray(poly, float) / scale).astype(np.int32) for poly in payload['polygons']]
                 self.outline = (rid, polygons, now + 8.0)
+                if self.memory is not None and rec is not None:  # kept, so a rewind can show it again
+                    self.memory.update(rid, {'outline': [p.tolist() for p in polygons]})
                 if pixel != 'late' and self.mode == 'tripod':  # a still camera: the outline stays valid
                     self.outlines = (self.outlines + [(polygons, now + 8.0)])[-3:]
                 print(f'  SAM 3.1 outlined the object at the spot ({len(polygons)} part(s))', flush=True)
@@ -881,29 +901,156 @@ class Session:
             if not people:
                 return 'Nobody has talked since this session started (captions need --meta or --captions).'
             return 'Talkers: ' + '; '.join(f'{name} {where} (last {when})' for name, where, when in people)
+        if action == 'name_speaker':
+            return self.name_speaker(cmd.get('speaker') or '', cmd.get('name') or '')
         if self.memory is None:
             return 'The sound memory is off in this session.'
+        if action == 'label':
+            return self.name_sound(cmd.get('sound') or '')
         if action == 'describe':
             last = self.memory.recent(1)
             return sound_memory.phrase(last[0]) if last else 'No sound heard yet.'
-        question = (cmd.get('question') or '').strip() or text
-        meta = self.meta if self.meta is not None else None
-        result = sound_memory.search(question, self.memory, meta)
+        return self.search((cmd.get('question') or '').strip() or text)
+
+    def search(self, question):
+        """Answer a question about past sounds and ask the viewer to rewind to the best match."""
+        if self.memory is None:
+            return 'The sound memory is off in this session.'
+        result = sound_memory.search(question, self.memory, self.meta)
         now = time.monotonic()
         for rec in result['matches']:
             print('  - ' + sound_memory.phrase(rec), flush=True)
-        if self.mode == 'tripod':  # the camera has not moved: show where those sounds happened
+        if result['matches'] and self.video is not None:  # rewind to the moment (see Replay)
+            self.replay_request = (result['matches'], result['answer'])
+        if self.mode == 'tripod':  # the camera has not moved: also mark where they happened on the live picture
             for rec in result['matches'][:3]:
                 pixel = (rec.get('where') or {}).get('pixel')
                 if pixel:
                     when = sound_memory.ago(rec['epoch'], time.time())
                     self.captions.append({'text': f'{sound_memory.what_it_was(rec)} here, {when}', 'pixel': pixel,
                                           'until': now + 10.0, 'kind': 'recall'})
+        self.answer = result['answer']
         return result['answer']
+
+    def name(self, text, record_id=None):
+        """Typed naming: "Speaker 1 is Keith" names a talker; anything else names a sound."""
+        kind, speaker, name = sound_memory.parse_naming(text)
+        if not name:
+            return 'Type a name, e.g. "my kettle" or "Speaker 1 is Keith".'
+        if kind == 'speaker':
+            return self.name_speaker(speaker, name)
+        return self.name_sound(name, record_id)
+
+    def name_speaker(self, old, new):
+        new = (new or '').strip()
+        if not old.strip() or not new:
+            return 'Say who and the new name, e.g. "Speaker 1 is Keith".'
+        live = self.speakers.rename(old, new)
+        changed = sound_memory.rename_speaker(self.memory, old, new) if self.memory is not None else 0
+        if live is None and not changed:
+            return f'No talker called "{old}" yet.'
+        self.answer = f'{live or old} is now "{new}" ({changed} remembered caption{"s" if changed != 1 else ""} updated).'
+        return self.answer
+
+    def name_sound(self, label, record_id=None):
+        """Your name for a sound: replaces its label, and (with its audio) becomes one of your examples,
+        so similar sounds are called that for free from now on."""
+        label = (label or '').strip()
+        if self.memory is None:
+            return 'The sound memory is off in this session.'
+        if not label:
+            return 'Name it what? e.g. "that was my kettle".'
+        rec = self.memory.get(record_id) if record_id else None
+        if rec is None:
+            last = self.memory.recent(1)
+            rec = last[0] if last else None
+        if rec is None:
+            return 'No sound to name yet.'
+        sound_memory.relabel(self.memory, rec['id'], label)
+        wav = self.wavs.get(rec['id'])
+        taught = ''
+        if wav and self.references is not None:
+            self.references.add(label, wav)
+            taught = ' Similar sounds will be called that too.'
+        self.answer = f'Named the {sound_memory.clock(rec["epoch"])} sound "{label}".{taught}'
+        return self.answer
+
+    def recent_items(self, n=6):
+        """The last few sounds, newest first, as plain text for the sound list."""
+        if self.memory is None:
+            return []
+        now = time.time()
+        items = []
+        for rec in reversed(self.memory.recent(n)):
+            speech = rec.get('speech') or {}
+            label = sound_memory.what_it_was(rec)
+            if speech.get('text'):
+                label = f"{speech.get('speaker') or 'Someone'}: “{speech['text'][:60]}”"
+            w = rec.get('where') or {}
+            items.append({'id': rec['id'], 'label': label, 'when': sound_memory.clock(rec['epoch']),
+                          'ago': sound_memory.ago(rec['epoch'], now), 'where': w.get('words') or '',
+                          'azimuth': w.get('azimuth_deg'), 'alert': bool(rec.get('alerts')),
+                          'yours': (rec.get('sound') or {}).get('source') == 'you'})
+        return items
 
     def close(self):
         if self.enricher is not None:
             self.enricher.stop()
+        if self.video is not None:
+            self.video.stop()
+
+
+class Replay:
+    """Rewind: plays remembered sounds' clips (looping) with the spot the microphones picked."""
+
+    def __init__(self, items, answer, now):
+        self.items, self.answer, self.i, self.started, self.opened = items, answer, 0, now, now
+
+    @property
+    def record(self):
+        return self.items[self.i][0]
+
+    @property
+    def clip(self):
+        return self.items[self.i][1]
+
+    def next(self, now):
+        self.i = (self.i + 1) % len(self.items)
+        self.started = now
+
+    def frame(self, now, shape):
+        """The clip frame to show now, at the live picture's size, and its offset into the clip."""
+        clip = self.clip
+        offset = min((now - self.started) % (clip.duration + 1.5), clip.duration)  # hold 1.5 s at the end
+        image, _ = clip.frame_at(offset)
+        if image.shape[:2] != tuple(shape[:2]):
+            image = cv2.resize(image, (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
+        return image, offset
+
+    def info(self, offset):
+        rec, clip = self.record, self.clip
+        w = rec.get('where') or {}
+        speech = rec.get('speech') or {}
+        return {'id': rec['id'], 'azimuth': w.get('azimuth_deg'),
+                'title': sound_memory.what_it_was(rec), 'when': sound_memory.clock(rec['epoch']),
+                'ago': sound_memory.ago(rec['epoch'], time.time()), 'where': w.get('words') or '',
+                'distance_m': w.get('distance_m'), 'pixel': w.get('pixel'), 'outline': rec.get('outline'),
+                'speech': (f"{speech.get('speaker') or 'Someone'}: “{speech['text']}”"
+                           if speech.get('text') else None),
+                'answer': self.answer, 'offset': offset, 'duration': clip.duration, 'onset': clip.onset_offset,
+                'index': self.i, 'count': len(self.items)}
+
+
+def start_replay(session, matches, answer, now):
+    """A Replay of the matches that still have video, or None (then the answer is shown on its own)."""
+    if session.video is None:
+        return None
+    items = []
+    for rec in matches:
+        clip = session.video.clip(rec['id'], rec.get('epoch'))
+        if clip is not None:
+            items.append((rec, clip))
+    return Replay(items, answer, now) if items else None
 
 
 def run(args, cfg):
@@ -935,9 +1082,16 @@ def run(args, cfg):
     viewport = initial_viewport()
     displayed_viewport = None
     displayed = None
+    entry, replay, picked = None, None, None   # typed question/name; rewind; sound clicked in the list
+    items, items_at = [], -1.0
 
     def on_mouse(event, x, y, flags, param):
-        nonlocal click
+        nonlocal click, picked
+        if not cal.active and shape is not None and event == cv2.EVENT_LBUTTONDOWN:
+            row = scope_ui.recent_row_at(x, y, shape, displayed_viewport, len(items))
+            if row is not None:
+                picked = items[row]['id']
+                return
         if cal.active and not paused and shape is not None and event == cv2.EVENT_LBUTTONDOWN:
             xy = scope_ui.canvas_to_frame(x, y, shape, viewport_size=displayed_viewport)
             if xy is not None and displayed is not None:
@@ -1045,6 +1199,8 @@ def run(args, cfg):
                 held = got
                 shape = frame.shape
                 session.remember_frame(now, frame)
+                if session.video is not None:
+                    session.video.add(time.time(), frame)
                 ev = newest_sound(reports, now)
                 live = hunt['mode'] != 'paused' and hunt['found'] is None
                 if ev is not None and ev['observed_at'] >= last_timestamp and live:
@@ -1082,28 +1238,89 @@ def run(args, cfg):
                 click = None
             if displayed_viewport is not None:
                 viewport = window_viewport(viewport)
+            if now - items_at > 0.5:
+                items, items_at = session.recent_items(), now
+            if session.replay_request is not None:  # a search answered: rewind to its best match
+                matches, answer = session.replay_request
+                session.replay_request = None
+                replay = start_replay(session, matches, answer, now)
+                if replay is None:
+                    say(ui, f'{answer} (No video kept for that moment.)')
+            if picked is not None and session.memory is not None:
+                rec = session.memory.get(picked)
+                picked = None
+                if rec is not None:
+                    replay = start_replay(session, [rec], sound_memory.phrase(rec), now)
+                    if replay is None:
+                        say(ui, sound_memory.phrase(rec) + ' (No video kept for it.)')
             shown_view = hunt['found'] or view
             if session.outline is not None and shown_view is not None and \
                     session.outline[0] == shown_view.get('record_id'):
                 shown_view = {**shown_view, 'sam_outline': session.outline[1]}
-            out = draw(frame, shown_view, hunt['target'], ui['note'], session.status(hunt),
+            shown_frame, replay_info = frame, None
+            if replay is not None and now - replay.opened > 90:
+                replay = None
+            if replay is not None:
+                shown_frame, offset = replay.frame(now, frame.shape)
+                replay_info = replay.info(offset)
+                shown_view = None
+            out = draw(shown_frame, shown_view, hunt['target'], ui['note'], session.status(hunt),
                        now=pause_time if paused else now,
                        fps=fps, depth_coverage=float(np.mean(np.isfinite(depth) & (depth > 100))),
                        heatmap=heatmap, diagnostics=diagnostics, paused=paused, calibration_active=cal.active,
-                       viewport_size=viewport, captions=session.captions,
-                       outlines=[poly for polys, _ in session.outlines for poly in polys],
-                       alert=session.alert[0] if session.alert else None)
+                       viewport_size=viewport, captions=session.captions if replay is None else (),
+                       outlines=[poly for polys, _ in session.outlines for poly in polys] if replay is None else (),
+                       alert=session.alert[0] if session.alert else None,
+                       recent=items, replay=replay_info, entry=entry,
+                       talkers=session.speakers.summary(), answer=session.answer)
             cv2.imshow(WINDOW, out)
             displayed_viewport = viewport
             displayed = (latest, depth, dict(k))
             if recorder:
                 recorder.write(out, now)
             key = cv2.waitKey(1) & 0xFF
+            if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                break
+            if entry is not None:  # typing a question or a name: keys are text, not shortcuts
+                if key == 27:
+                    entry = None
+                    say(ui, 'Cancelled.')
+                elif key in (10, 13):
+                    text, mode, target = entry['text'].strip(), entry['mode'], entry.get('target')
+                    entry = None
+                    if text and mode == 'ask':
+                        say(ui, f'Looking up "{text}"...')
+                        threading.Thread(target=lambda q=text: say(ui, session.search(q)), daemon=True).start()
+                    elif text:
+                        say(ui, session.name(text, target))
+                elif key == 8:
+                    entry['text'] = entry['text'][:-1]
+                elif 32 <= key < 127:
+                    entry['text'] = (entry['text'] + chr(key))[:120]
+                continue
             if ord('A') <= key <= ord('Z'):
                 key += ord('a') - ord('A')
-            if key == ord('q') or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+            if key == ord('q'):
                 break
-            if key == ord('v'):
+            if key in (ord('/'), ord('?')):
+                entry = {'mode': 'ask', 'text': ''}
+                say(ui, 'Type a question, e.g. "when did my phone ring?" Enter asks, Esc cancels.')
+            elif key == ord('n'):
+                last = session.memory.recent(1) if session.memory is not None else []
+                target = replay.record['id'] if replay is not None else (last[0]['id'] if last else None)
+                entry = {'mode': 'name', 'text': '', 'target': target}
+                say(ui, 'Name that sound ("my kettle") or a talker ("Speaker 1 is Keith"). Enter saves.')
+            elif key == ord('r'):
+                last = session.memory.recent(1) if session.memory is not None else []
+                replay = start_replay(session, last, sound_memory.phrase(last[0]), now) if last else None
+                if replay is None:
+                    say(ui, 'Nothing to rewind to yet.' if not last else 'No video kept for the last sound.')
+            elif key == 9 and replay is not None:
+                replay.next(now)
+            elif key == 27 and replay is not None:
+                replay = None
+                say(ui, 'Back to live.')
+            elif key == ord('v'):
                 try:
                     session.get_meta()
                     requests.put_nowait(4.0)
@@ -1180,6 +1397,8 @@ def main():
         p.add_argument('--' + feature, action='store_true', help=text)
     p.add_argument('--watch', action='append', help='alert when this sound happens, e.g. --watch "phone ringing"')
     p.add_argument('--no-memory', dest='memory', action='store_false', help='do not save heard sounds')
+    p.add_argument('--no-video-memory', dest='video_memory', action='store_false',
+                   help='do not keep a short video clip of each remembered sound (rewind needs them)')
     p.add_argument('--record', help='save the annotated video to this .mp4 file')
     p.add_argument('--seconds', type=float, help='stop after this long')
     p.add_argument('--fullscreen', action='store_true', help='start full screen (press F to toggle)')

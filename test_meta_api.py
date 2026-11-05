@@ -106,12 +106,13 @@ class Requests(unittest.TestCase):
 
     def test_command_schema_has_search_who_describe(self):
         meta = FakeMeta([chat_reply({'action': 'search', 'sound': '', 'question': 'When did the phone ring?',
-                                     'reply': 'Looking.'})])
+                                     'speaker': '', 'name': '', 'reply': 'Looking.'})])
         cmd = meta.parse_command('when did my phone ring')
         self.assertEqual(cmd['action'], 'search')
         self.assertEqual(json.loads(meta.sent[0][1])['reasoning_effort'], 'low')  # user-asked: more careful
         schema = json.loads(meta.sent[0][1])['response_format']['json_schema']['schema']
-        self.assertTrue({'search', 'who', 'describe', 'find', 'follow'} <= set(schema['properties']['action']['enum']))
+        self.assertTrue({'search', 'who', 'describe', 'find', 'follow', 'label', 'name_speaker'}
+                        <= set(schema['properties']['action']['enum']))
 
     def test_diarized_captions(self):
         meta = FakeMeta([{'sessionId': 's', 'transcript': 'where are my keys they are here', 'audioDurationMs': 4000,

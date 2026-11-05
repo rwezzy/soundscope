@@ -195,7 +195,11 @@ class Tracker:
         r = self.loc.peak(*acc)
         if r:
             r['seconds'] = self.frames * HOP / FS
-            r['snr_db'] = snr_db(np.mean(self.ratios))
+            # Loudest quarter of the active frames: a snap or tap is loud for one or two frames, and the
+            # plain mean also counted the quiet frames the smoothed level keeps "active" after it, so real
+            # transients came out near 0 dB (live, Nov 4). Steady sounds barely change.
+            loud = np.sort(np.asarray(self.ratios, float))[-max(1, len(self.ratios) // 4):] if self.ratios else [1.0]
+            r['snr_db'] = snr_db(np.mean(loud))
             r['evidence'] = tuple(a.copy() for a in acc)  # lets callers score any 3D point (srp_points)
         return r
 

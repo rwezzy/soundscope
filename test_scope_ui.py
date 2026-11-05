@@ -134,9 +134,9 @@ class Dashboard(unittest.TestCase):
         self.assertGreater(np.linalg.norm(high.astype(float) - 80), np.linalg.norm(low.astype(float) - 80) + 20)
         self.assertGreater(np.linalg.norm(low.astype(float) - 80), 5)
         labels = [str(call.args[1]) for call in text.call_args_list]
-        self.assertIn('WEAK', labels)
-        self.assertIn('HEATMAP / WEAK EVIDENCE', labels)
-        self.assertIn('unresolved', labels)
+        self.assertIn('Faint sound', labels)              # weak evidence is called weak, never located
+        self.assertIn('Heat map: weak evidence', labels)
+        self.assertNotIn('Sound located', labels)
 
     def test_flat_or_invalid_maps_do_not_manufacture_heat(self):
         for scores in (np.zeros((6, 8)), np.full((6, 8), 0.3), np.full((6, 8), np.nan)):
@@ -216,7 +216,7 @@ class Dashboard(unittest.TestCase):
             return original(img, text, *args, **kwargs)
         with patch.object(scope_ui, '_text', side_effect=record):
             scope_ui.render(self.frame, self.view, '', '', now=10)
-        self.assertIn('CANDIDATE SURFACE RANGE', labels)
+        self.assertIn('Surface at the spot', labels)
         self.assertIn('Visible surface, not source distance.', labels)
         self.assertTrue(any('1.15 m' == label for label in labels))
         self.assertFalse(any('%' in label or 'confidence' in label.lower() for label in labels))

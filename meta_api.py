@@ -64,11 +64,13 @@ MATCH_SCHEMA = {
 COMMAND_WORDS = ['SoundScope', 'find', 'follow', 'watch', 'stop', 'show everything', 'who is talking',
                  'what was that', 'when did', 'where was', 'phone ringing', 'keys', 'clap', 'knock', 'alarm']
 COMMAND_SCHEMA = {
-    'type': 'object', 'additionalProperties': False, 'required': ['action', 'sound', 'question', 'reply'],
+    'type': 'object', 'additionalProperties': False,
+    'required': ['action', 'sound', 'question', 'speaker', 'name', 'reply'],
     'properties': {'action': {'type': 'string',
                               'enum': ['follow', 'find', 'watch', 'stop', 'home', 'search', 'who', 'describe',
-                                       'ignore']},
-                   'sound': {'type': 'string'}, 'question': {'type': 'string'}, 'reply': {'type': 'string'}},
+                                       'label', 'name_speaker', 'ignore']},
+                   'sound': {'type': 'string'}, 'question': {'type': 'string'},
+                   'speaker': {'type': 'string'}, 'name': {'type': 'string'}, 'reply': {'type': 'string'}},
 }
 COMMAND_PROMPT = (
     "You run SoundScope: microphones find where sounds come from, a camera shows the spot, and an "
@@ -80,9 +82,14 @@ COMMAND_PROMPT = (
     "stop: stop moving and stop following. home: go back to showing every sound / the starting direction. "
     "search: a question about sounds that already happened (when, where, how loud, how often). "
     "who: who is talking or who talked, and where they are. describe: what was that last sound. "
+    "label: the user names or corrects what the last sound was ('that was my kettle', 'call that the "
+    "doorbell'); put the name in sound. name_speaker: the user names a talker ('speaker 1 is Keith', "
+    "'call speaker two Mom'). Questions like 'did speaker 1 say anything?' are search. "
     "ignore: anything else. "
-    "sound: the sound to find or follow in a few words (for example 'phone ringing'), or ''. "
-    "question: for search, the user's question restated clearly; otherwise ''. "
+    "sound: the sound to find or follow in a few words (for example 'phone ringing'), or the name for "
+    "label; otherwise ''. question: for search, the user's question restated clearly; otherwise ''. "
+    "speaker: for name_speaker, the talker as shown on screen (for example 'Speaker 1'); otherwise ''. "
+    "name: for name_speaker, the new name; otherwise ''. "
     "reply: a short confirmation for the user."
 )
 MATCH_PROMPT = ('You are the ears of SoundScope. You get a spectrogram picture of a short sound clip: '
@@ -151,9 +158,11 @@ SEARCH_PROMPT = ('You answer questions about sounds SoundScope recorded. Each li
                  '| optionally: the object seen at the spot the mics picked and whether sound and sight agree, '
                  'what was near, alerts raised, what was said. Use ONLY these facts. For summaries, group and '
                  'count similar sounds. matches: ids of the matching '
-                 'sounds, most relevant first (at most 5; empty if none). answer: one or two plain sentences '
-                 'saying when, where, how loud and what was near; say "probably" when a label is uncertain; if '
-                 'nothing matches, say so.')
+                 'sounds, most relevant first (at most 5; empty if none). answer: one or two short, natural '
+                 'sentences addressed to the user, the way a helpful friend would say it, with the time, where '
+                 'it was and what it was near, e.g. "Your phone rang at 9:41 PM, to your right, by the pillow '
+                 'on the couch." or "Keith said \'dinner is ready\' at 9:52 PM, from your left." Say '
+                 '"probably" when a label is uncertain; if nothing matches, say so.')
 
 
 def load_env(path=ENV_FILE):
