@@ -20,8 +20,9 @@ python scope.py --mount carrier_v3 --assist --name Keith
 | **Alerts** for a smoke alarm, doorbell, knock, phone, baby crying, kettle, and **your name**: a red banner, a beep and the direction ("ALERT: doorbell (to the left)") | Muse Spark (and your own recorded examples, for free) |
 | **Captions placed at the talker**: "Speaker 1 (to the left): dinner is ready" | Muse Voice Transcribe (speaker turns) + the mics' direction |
 | **The object that made the sound**, checked against the picture before and after it | Muse Spark (spectrogram + camera) and SAM 3.1 outline |
-| **A memory you can ask**: when, where, how loud, what was near | Muse Spark answers only from stored facts |
-| **Voice control**: "find my keys", "tell me when the kettle whistles", "who is talking?" | Muse Voice Transcribe + Muse Spark |
+| **Rewind**: ask "when did my phone ring?" and it replays that moment, the spot highlighted: "Your phone rang at 9:41 PM, to your right, by the pillow" | Muse Spark answers only from stored facts; a short clip is kept for every remembered sound |
+| **Name things live**: "Speaker 1 is Keith", "that was my kettle" (your name becomes one of your examples, so similar sounds get it for free) | You, plus your examples |
+| **Ask by voice or typing**: "did Keith say anything?", "find my keys", "tell me when the kettle whistles" | Muse Voice Transcribe + Muse Spark |
 
 **Hard rule: no image detection decides where a sound came from.** The microphones pick the spot
 first; the camera and the vision models only describe, outline or double-check *that* spot.
@@ -74,15 +75,18 @@ python soundscope.py digest --minutes 60               # what happened while you
 python soundscope.py map                               # where every sound came from
 python soundscope.py listen --assist                   # mics only, no camera
 python soundscope.py budget                            # today's Meta spend
-python -m unittest discover                            # 182 offline tests, no hardware or network
+python -m unittest discover                            # 199 offline tests, no hardware or network
 ```
 
 Meta features need `MODEL_API_KEY` in `meta-soundscope/.env` (or `--env-file path/to/.env`).
 The mic array needs the 16 kHz 6-channel firmware (steps at the top of `mic_test.py`).
 
-**In the viewer:** **V** = voice command, **L** = last sounds, **C** = calibrate (three positions,
-**Enter** saves), **H** = heat map, **D** = diagnostics, **Space** = pause, **S** = snapshot, **Q** = quit.
-A search also marks on the picture where the matching sounds happened.
+**In the viewer:** **/** = type a question (Enter asks), **V** = ask or command by voice, **R** = rewind the
+last sound, **N** = name the last sound or a talker, **Tab** = next match while rewinding, **Esc** = back to
+live, click a sound in the list to rewind to it, **C** = calibrate (three positions, **Enter** saves),
+**H** = heat map, **D** = details, **Space** = pause, **S** = snapshot, **F** = full screen, **Q** = quit.
+The side panel shows a top-down compass (the camera's view, the last sounds, the live direction), the
+recent sounds and the talkers.
 
 ## How it decides
 
@@ -97,8 +101,11 @@ A search also marks on the picture where the matching sounds happened.
   three at a time, newest first, rate-limited.
 - **Alerts:** only when worth interrupting: at least +6 dB over the room and a label at least 60% sure
   (40% at +20 dB or louder, so a loud alarm is not missed); the same alert at most every 20 s.
-- **Memory:** each clearly located sound becomes a record (`recordings/memory/*.jsonl`, local,
-  git-ignored): when, where, how loud, what, who said what, the object at the spot, alerts.
+- **Memory:** each clearly located (or clearly loud) sound becomes a record (`recordings/memory/*.jsonl`,
+  local, git-ignored): when, where, how loud, what, who said what, the object at the spot, alerts,
+  and SAM's outline. Its video clip (3 s before to 5 s after, 8 fps) is what a rewind plays.
+- **Loudness of short sounds:** a snap or tap is rated by its loudest frames, not averaged with the
+  quiet after it (snaps used to come out near 0 dB and were dropped).
 
 ## Measured on the real hardware (Nov 4, laptop speaker ~40° left, ~1 m)
 
@@ -121,12 +128,20 @@ A search also marks on the picture where the matching sounds happened.
 - A faint doorbell (+5 dB) was labeled "Doorbell" without an alert; faint blips no longer raise
   false knocks.
 - Results arrived about 6-13 s after each sound (10-44 s before, with one worker).
+- The mic board must face the scene (LED side forward). Facing backward swaps left and right; a clap
+  test caught this (claps by the arm, on the camera's right, read 35-60 degrees left).
+
+**After the redesign (Nov 4, laptop speaker below and right of the camera):** a whistle (+33 dB) and a
+hum (+22 dB) were found below and to the right; every remembered sound kept a 7.9 s clip (about
+1.4 MB); "when was the loudest sound?" answered "The loudest was at 10:17 PM, to the right and below
+you" and rewound to it.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `scope.py`, `scope_ui.py` | Live viewer: heat map, spot, calibration, voice, captions, alerts, memory |
+| `scope.py`, `scope_ui.py` | Live viewer: heat map, spot, compass, recent sounds, rewind, naming, calibration, voice, captions, alerts |
+| `video_memory.py` | The last minutes of camera frames, and a short clip kept for each remembered sound |
 | `sound_memory.py` | Records, local measurements, search, your examples, talker names |
 | `insight.py` | Background Meta worker: labels, object check, captions, outlines, watch alerts |
 | `meta_api.py` | Meta Model API calls and the budget guard |
@@ -144,6 +159,9 @@ A search also marks on the picture where the matching sounds happened.
 
 Recordings, the sound memory, your examples and the Meta usage log stay on this computer and are
 git-ignored. Captions run only with `--assist`, `--meta` or `--captions`.
+
+- Video clips of remembered sounds (`recordings/memory/clips/`, newest 200, about 1.5 MB each) stay
+  local and are never sent anywhere; `--no-video-memory` turns them off.
 
 - Pictures are never sent for speech-like sounds, and people are never outlined.
 - Faces in any picture that is sent are blurred first. This is best effort: OpenCV's face finder
