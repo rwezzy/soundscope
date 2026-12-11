@@ -1,0 +1,134 @@
+FIT FAILURE REPORTED 2026-11-03 -- DO NOT REPRINT THIS VERSION
+The camera remains loose with both wedges and the microphone is not securely
+retained. See FIT_FAILURE_REVIEW.txt. The dimensions below describe the failed
+prototype; they are not evidence of a working fit. Do not force wedges or scale
+the whole STL to compensate. This package needs measured fit correction.
+
+SOUNDSCOPE — COMPACT SHARED CAMERA / MICROPHONE MOUNT
+One frame + two printed fit wedges | 3 November 2026 | stationary fit prototype
+
+USE THIS PACKAGE FOR BOTH SENSORS ON ONE FRAME
+Print ONE copy of PRINT_SET_ALL_THREE_PARTS.stl. It already contains the main
+frame and BOTH identical wedges, positioned separately on the print bed.
+Do not duplicate this whole file or add parts from previous mount packages.
+
+The Gemini 2 keeps its existing metal screw connection directly to its supplied
+tripod. The printed frame surrounds the FRONT portion of the camera housing,
+leaving the rear USB-C/sync connections clear. Two printed tapered wedges take
+up clearance between the frame and camera. The microphone sits in four shallow
+rim seats above the camera. Nothing new needs to be purchased.
+
+SLICER RESULTS — ALL THREE PIECES TOGETHER
+PrusaSlicer 2.9.7, using the installed profile:
+  Printer: Prusa CORE One HF0.4 nozzle - Makerspace
+  Print:   0.20mm STRUCTURAL @COREONE 0.4
+  Nozzle:  0.4 mm
+  Layers:  0.20 mm
+  Walls:   3
+  Infill:  15%
+  Supports off, brim off, scale 100%.
+
+PLA - Makerspace:  40 min 20 sec normal / 43 min 50 sec silent; 11.47 g.
+PETG - Makerspace: 42 min 06 sec normal / 45 min 37 sec silent; 11.16 g.
+
+The final geometry sliced without the earlier floating-bridge warning. PETG
+is preferred around the camera's warm housing and for repeated fitting; PLA
+is an alternative for a short indoor prototype if it does not soften or creep.
+
+These are slicer estimates, not measured print times or a guaranteed bill.
+Ask the makerspace to confirm its actual machine, settings and charged time
+before starting. Heating, setup, queues and minimum charges may differ.
+Do not print timing G-code from another machine. Only the portable STL is
+included for printing; the makerspace should slice it for its actual printer.
+
+WHAT TO TELL THE MAKERSPACE
+"Print ONE copy of this STL containing all three pieces, 100% scale in mm.
+Keep the supplied flat orientations: the frame's BACK is on the bed, and the
+wedges' flat faces are on the bed. Prefer PETG, 0.4 mm nozzle, 0.20 mm layers,
+3 walls and 15% infill. Supports and brim were not needed in the checked slice.
+Please confirm the billed printing time stays under an hour before starting.
+Do not stand the frame upright or scale it down."
+
+ASSEMBLY
+1. Let the parts cool. Remove stray strings and first-layer burrs from the
+   camera pocket, wedge windows and four microphone rim seats. Inspect the
+   frame for cracked, separated or flexible-looking print layers.
+2. Unplug the camera and remove it temporarily from its tripod. Leave the
+   camera housing screws alone. The frame has a narrow rectangular camera
+   opening underneath the curved microphone cradle; the middle of its bottom
+   is open for the tripod head. The frame's smooth flat back faces away from
+   the scene. The small rim-seat lips and the two sloped camera stops face
+   forward, toward the scene.
+3. With both wedges removed, bring the camera from BEHIND the frame and slide
+   it forward through the rectangular opening. Its lenses face forward, the
+   tripod hole faces down, and the USB connector stays in the exposed rear
+   portion. Stop gently when the upper housing border meets the two sloped
+   front stops. No print should touch a lens, optical window or connector.
+4. Insert one wedge through the small upper side window on each side of the
+   frame, THIN END FIRST. The broad flat face goes against the underside of
+   the frame's roof; the sloping face faces down toward the camera. The thick
+   pull tabs remain outside the frame. Alternate sides gently until free play
+   is removed. The tabs need not sit flush and need not go all the way in.
+   Use fingertips only: do not hammer, lever, squeeze the camera shell or drive
+   a wedge hard to its stop. If it stays loose or needs force, revise the fit.
+5. Support the frame and screw the camera directly onto its original tripod
+   as usual. No plastic goes between the original camera/tripod mating faces.
+   The frame leaves a 66 mm wide central opening below the camera. This is
+   a design allowance: the supplied tripod head has not been dimensioned.
+   If your head/controls touch the frame or the screw cannot seat normally,
+   stop and adjust the geometry instead of forcing it.
+6. With the microphone unplugged, lower its bare 100 mm PCB into the four
+   curved seats. USB points UP; LED/Seeed-logo/acoustic-inlet face points
+   toward the scene, the same way the camera looks. The seats must contact
+   only the outer bare rim and leave all components, buttons and microphone
+   inlets clear. The nominal slot is 1.8 mm for a 1.2 mm board. Do not flex
+   the PCB to insert it. This is a gravity cradle, not a locking transport clip.
+7. Plug in both cables. Camera USB exits sideways from the uncovered rear
+   part of the housing; microphone USB exits upward into open air. Let loose
+   cable loops rest on the desk so they do not pull or twist either device.
+8. Spread all tripod legs and start approximately level. Support the assembly
+   while gently checking for sliding, rocking or wedge movement. All camera
+   views and microphone inlets must stay clear. Only use a gentle tripod tilt
+   after confirming retention/stability. Never invert it or carry it by the PCB.
+
+CALIBRATION
+This frame physically couples the sensors, which reduces independent movement.
+It does not guarantee zero flex or drift. Check the assembled fit before relying
+on it; printing tolerances, friction and cable forces affect the result.
+
+The nominal PCB centre is 85 mm above the camera bottom, approximately 72.5 mm
+above and 11 mm to the LEFT of the RGB lens when viewed from the FRONT of both
+devices. Camera seating along the front/back direction varies slightly with
+the sloped stops, housing size and wedge insertion. Measure the actual assembly.
+These front-view directions are assembly instructions, not a final signed
+software transform; use the camera's actual coordinate axes for calibration.
+Do not reuse the earlier +110 mm or -80 mm offsets. Recalibrate after fitting.
+No runtime geometry or robot-control settings have been changed by this CAD.
+
+Moving the whole tripod together can preserve microphone-to-camera geometry,
+but it still changes CAMERA-TO-ROBOT calibration. Keep the tripod fixed relative
+to the arm after robot calibration. Current sound calibration only fits yaw;
+it does not solve every positional/rotational offset.
+
+VALIDATION AND LIMITS
+All individual STL parts are closed connected solids. The print-set STL has
+three intentionally separate solids. Total solid CAD volume is 10.563 cm3.
+The flat print set occupies about 108 x 102 x 17.2 mm.
+Geometry checks cover the nominal PCB, microphone inlet regions, maximum
+camera box, connector corridors and the 66 mm tripod opening. Example wedge
+positions clear the nominal rounded camera model and the frame. Actual wedge
+insertion is a fit adjustment; it is not a specified clamping force.
+
+This has NOT been physically printed, fitted, thermally tested or load-tested.
+Both cable plugs and the actual tripod head still need a physical fit check.
+The tiny tripod's load rating is unknown. This is for a stationary indoor
+prototype with supported slack cables, not the moving arm's wrist.
+
+REFERENCE DIMENSIONS
+Gemini 2 manufacturer dimensions/datasheet:
+https://files.seeedstudio.com/products/Orbbec/Orbbec_Gemini_2_Series_Datasheet_V1.7_20240316.pdf
+Bare reSpeaker XVF3800 PCB dimensions:
+https://files.seeedstudio.com/wiki/respeaker_xvf3800_usb/respeaker_xvf3800_2d_mechanical_drawing.pdf
+
+Editable source: build_mount.py and geometry_helpers.py.
+Requires Python, numpy, manifold3d, trimesh, matplotlib and Pillow.
