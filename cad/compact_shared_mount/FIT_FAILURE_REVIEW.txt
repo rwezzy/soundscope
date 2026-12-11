@@ -1,0 +1,57 @@
+COMPACT SHARED STAND -- PHYSICAL FIT REVIEW, 2026-11-03
+
+USER-REPORTED RESULT
+Camera inserts but remains loose even with both wedges fitted. Microphone board
+appears too small for the cradle; slots feel too wide and retaining lips too
+short for reliable support. This version must not be reprinted as a working fit.
+
+DIMENSIONS USED IN THE GENERATOR (mm)
+Camera assumed body: idealized rounded 90 wide x 25 high x 30 deep.
+Camera opening: 91.6 wide, 26.6 floor-to-roof.
+Width play: 1.6 total against that simplified body, or 2.14 against the 89.46
+width shown in the manufacturer's detailed drawing. The manufacturer's drawing
+also gives height 25 +/-0.5 and depth 30 +/-0.5. Local housing shape is not the
+same thing as this overall bounding envelope.
+
+Bare microphone PCB assumed: diameter 100, thickness 1.2, matching Seeed's drawing.
+The four seat walls follow radius 50.6 (diameter 101.2): 0.6 radial clearance.
+PCB slot 1.8 vs PCB 1.2: 0.6 thickness clearance.
+Outer retaining lips extend inward to radius 49.1: nominal rim overlap only 0.9.
+Each seat covers an 8-degree arc. There is no clamp to take up the PCB play.
+The continuous backing arc has inner diameter 106; it is not a 100 mm holding ring.
+The board was supposed to rest in the four small seats. Visible space around
+the larger arc is built into the model; it does not establish secure retention.
+
+WHAT THE AUDIT ESTABLISHES
+The tests checked closed meshes and absence of geometric interference. They did
+not establish contact, clamping, stiffness or retention with physical hardware.
+These were inadequate tests for the fit that the user needed.
+
+The camera wedges can theoretically contact a nominal 25 mm-high capsule within
+their travel, but their illustrated positions do not contact it. Exact local
+housing shape, actual wedge seating and the printed dimensions remain unknown.
+This is not a reason to drive the wedges farther by force.
+
+The earlier slicer screenshot showed 100% scale and 107.9 x 102 x 17.2 mm overall print
+set dimensions, matching the generated file. There is currently no evidence
+that the user scaled the model incorrectly.
+
+NEXT MEASUREMENTS TO RESOLVE THE MISMATCH
+- Photo showing the camera seated with both wedges, and board at the rim seats.
+- Actual camera width/height at the band where this frame contacts it.
+- Actual PCB diameter/thickness (not a surrounding case).
+- Actual printed opening width/height and PCB slot width, if calipers available.
+Compare source geometry, actual devices and actual print separately. Do not
+shrink the whole model or assume ordinary printing shrinkage explains a large gap.
+
+The wrist design uses some related sensor-envelope assumptions. Its retention
+must be reviewed using these measurements before another full paid print.
+No device-control code or calibration was changed in this review.
+
+PRIMARY SOURCES
+Gemini 2 drawing, Appendix II / page 50:
+https://files.seeedstudio.com/products/Orbbec/Orbbec_Gemini_2_Series_Datasheet_V1.7_20240316.pdf
+Seeed bare XVF3800 drawing:
+https://files.seeedstudio.com/wiki/respeaker_xvf3800_usb/respeaker_xvf3800_2d_mechanical_drawing.pdf
+Seeed also provides a 3D PCB assembly under Resources:
+https://wiki.seeedstudio.com/respeaker_xvf3800_introduction/#resources

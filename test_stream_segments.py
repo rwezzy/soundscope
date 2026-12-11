@@ -25,6 +25,30 @@ class CheapLocalizer:
 
 
 class SegmentTrackerTests(unittest.TestCase):
+    def test_running_evidence_matches_direct_exponentially_weighted_frames(self):
+        loc = Localizer()
+        tracker = Tracker(loc)
+        rng = np.random.default_rng(8402)
+        count = 100
+        spectra = (rng.normal(size=(count, 4, N_FFT // 2 + 1)) +
+                   1j * rng.normal(size=(count, 4, N_FFT // 2 + 1)))
+        weights = rng.uniform(.05, 1., size=(count, N_FFT // 2 + 1))
+        weights[:, ~loc.band] = 0.
+        for index, (spectrum, weight) in enumerate(zip(spectra, weights), 1):
+            tracker._add(spectrum, weight[None], index, 2.)
+
+        ages = np.arange(count - 1, -1, -1)
+        direct = loc.evidence(spectra, weights * tracker.decay ** ages[:, None])
+        for accumulated, expected in zip(tracker.run, direct):
+            np.testing.assert_allclose(accumulated, expected, rtol=1e-12, atol=1e-12)
+
+        # The bounded completed-segment evidence remains unweighted by running
+        # decay; this correction must not alter its existing accumulation.
+        recent = loc.evidence(spectra[-tracker.final_window_frames:],
+                              weights[-tracker.final_window_frames:])
+        for accumulated, expected in zip(tracker.event, recent):
+            np.testing.assert_allclose(accumulated, expected, rtol=1e-12, atol=1e-12)
+
     def test_continuous_sound_emits_bounded_segments_and_memory(self):
         tracker = Tracker(CheapLocalizer())
         ends = []

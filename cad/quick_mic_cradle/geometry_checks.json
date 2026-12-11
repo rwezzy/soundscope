@@ -1,0 +1,36 @@
+{
+  "bounds_mm": [
+    110.0,
+    56.0,
+    42.0
+  ],
+  "solid_volume_cm3": 7.87,
+  "watertight": true,
+  "connected_bodies": 1,
+  "board_diameter_mm": 100,
+  "board_thickness_mm": 1.2,
+  "pcb_slot_mm": 1.8,
+  "nominal_board_center_height_mm": 55.0,
+  "contact_angles_deg": [
+    200,
+    255,
+    285,
+    340
+  ],
+  "rim_overlap_mm": 0.9,
+  "clearance_intersections_mm3": {
+    "board": 0.0,
+    "upward_USB_plug": 0.0,
+    "microphone_inlet_-33_22.0": 0.0,
+    "microphone_inlet_-33_88.0": 0.0,
+    "microphone_inlet_33_22.0": 0.0,
+    "microphone_inlet_33_88.0": 0.0
+  },
+  "limits": [
+    "Not physically printed or fitted; verify edge clearances.",
+    "Camera and microphone are independently supported; moving either changes calibration.",
+    "Cable tug can slide or tip the assembly; leave slack resting on the desk.",
+    "Lower microphones are near the table; tabletop reflections may affect localization.",
+    "No robot or software geometry configuration is changed."
+  ]
+}

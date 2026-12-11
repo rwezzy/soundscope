@@ -7,6 +7,11 @@ Estimate where a sound is coming from using four microphones and aligned camera 
 The integrated workspace adds a browser dashboard, searchable sound history,
 optional Meta analysis, and separate standalone/wrist geometry. Start here:
 
+On the configured Windows laptop, double-click `START_SOUNDSCOPE.cmd` for real
+sensors with Meta off. `START_SOUNDSCOPE_META.cmd` enables manual model buttons
+with a five-attempt session cap. Both check the installed sensor dependencies
+first and send no robot commands. Do not run both at once.
+
 ```powershell
 python studio.py --demo
 ```
@@ -99,9 +104,10 @@ plausible-looking object.
 Calibration checks multiple positions before saving, using fresh sound
 events and valid depth at the exact clicked pixel. It adjusts **yaw only**
 (horizontal orientation). It does not estimate position, tilt, microphone order,
-or a robot-to-camera transform. Current `arm_config.toml` still assumes an upright
-array, USB edge up, with its centre **80 mm below the camera lens**. Verify those
-offsets for the real mount.
+or a robot-to-camera transform. Run `python preflight.py` to see the configured
+microphone position relative to the camera lens; the browser also displays it.
+Verify the centre-to-lens offset and USB-edge orientation against the actual
+holder. The configuration is not a measurement of the physical assembly.
 
 The legacy `python scope.py` entry point supports the fixed
 `camera.mount = "base"` setup. Studio supplies an optional rigid sensor-pair

@@ -1,0 +1,87 @@
+SOUNDSCOPE — QUICK MICROPHONE CRADLE
+One-piece tabletop fit prototype | 3 November 2026
+
+PRINT ONLY ONE COPY OF:
+  SoundScope_microphone_cradle_PRINT_ONE.stl
+
+This replaces the large carrier for the low-cost desk setup. Do not print any
+parts from the old tripod-carrier package for this version. The Gemini 2 stays
+on its own supplied tripod. This little cradle holds only the bare, round,
+100 mm reSpeaker XVF3800 board. No extra screws, pins, tape or glue are needed.
+It does NOT attach the microphone to the camera or to the robot.
+
+ACTUAL SLICER ESTIMATES
+PrusaSlicer 2.9.7; local profile:
+  Printer: Prusa CORE One HF0.4 nozzle - Makerspace
+  Print:   0.20mm STRUCTURAL @COREONE 0.4
+Overrides: 3 perimeters, 15% infill, no supports, no brim, 100% scale.
+
+PLA - Makerspace:  38 min 39 sec normal / 43 min 14 sec silent; 8.53 g.
+PETG - Makerspace: 44 min 29 sec normal / 49 min 01 sec silent; 8.30 g.
+
+These are computer estimates, not measured print times or a guaranteed bill.
+Ask the makerspace to confirm the estimate and billed time on their actual
+machine before starting. Their setup, queue, heating and billing rules may
+differ. G-code was generated for estimation only and is NOT included; the
+makerspace should slice the STL for its actual printer.
+
+WHAT TO TELL THE MAKERSPACE
+"Please print ONE copy of this STL, 100% scale in millimetres, feet flat on
+the bed in the supplied orientation. Use a 0.4 mm nozzle, 0.20 mm layers,
+3 walls and 15% infill. It is designed without supports. PLA is sufficient
+for this indoor microphone stand; PETG is also fine. Please confirm the
+estimated print/billed time stays under one hour before starting. Do not
+scale the model down to save time."
+
+FIT AND USE
+1. Let the print cool; remove loose strings/burrs from the four rim seats.
+2. Unplug the microphone before fitting. Lower its round PCB into the seats,
+   USB socket UP and the LED/Seeed-logo/microphone-inlet face toward the small
+   arrow on the base. Seat it gently; do not flex the circuit board or force it.
+3. All four supports must touch only the outer bare rim. They must not press
+   components or obstruct any microphone hole or the side buttons. The slot
+   is 1.8 mm wide for the nominal 1.2 mm PCB. If too tight, stop and adjust the
+   CAD or print compensation; do not sand or force the circuit board.
+4. Connect USB upward. Leave a loose loop and rest the cable on the desk so
+   its weight does not pull on the board. The upper cable area is completely
+   open. This is a light stand, not a cable clamp or a transport enclosure.
+5. Place it beside the camera/tripod, with both facing the same scene and the
+   tripod/camera clear of all four microphone inlets. Neither device should
+   block the other. Camera USB access is unchanged because nothing is added
+   to the camera. Do not put the stand where the robot can sweep into it.
+6. Check that the board does not rock or slide, and that the stand stays put
+   while the cable rests naturally. Lift/move by supporting the stand and
+   board together. It is a gravity cradle, not a locking clip.
+
+CALIBRATION COMPROMISE
+The two sensors now sit independently. Their relative location is no longer
+set by one shared bracket. Measure the actual camera-to-microphone offset and
+orientation, update the software geometry, then recalibrate. Keep BOTH still.
+Moving either device invalidates their previous relative calibration.
+
+Do NOT use the old -80 mm below-camera or +110 mm above-camera offsets merely
+because those appeared in previous designs. The cradle puts the PCB centre
+nominally 55 mm above its support surface, but its position relative to the
+camera depends on where YOU place them. Runtime settings have not been changed.
+The present C calibration only corrects yaw; it does not measure translation,
+pitch, roll or camera-to-robot geometry.
+
+The lower microphone holes are about 22 mm above the support surface. Table
+reflections can affect localization. If needed, place the cradle on an existing
+stable, narrow support that does not block its inlets, secure its position by
+arrangement rather than cable tension, and remeasure/recalibrate. Do not assume
+this very small stand gives the same acoustic environment as the tall carrier.
+
+VALIDATION AND LIMITS
+Nominal size: 110 x 56 x 42 mm. One closed, connected mesh. Solid CAD volume
+7.87 cm3; actual filament volume depends on slicing. Digitally checked against
+the nominal PCB, microphone inlet regions and an upward USB plug allowance.
+Sliced successfully without supports. Physical fit, stiffness and stability
+have NOT been tested. This stand is for a stationary desktop prototype only;
+it cannot be mounted to or carried by the moving robot arm.
+
+Manufacturer's dimensional drawing (100 mm PCB, 1.2 mm thickness):
+https://files.seeedstudio.com/wiki/respeaker_xvf3800_usb/respeaker_xvf3800_2d_mechanical_drawing.pdf
+
+Source: build_cradle.py and geometry_helpers.py.
+Generate with Python + numpy + manifold3d + trimesh + matplotlib + Pillow.

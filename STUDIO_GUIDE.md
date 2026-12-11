@@ -7,6 +7,29 @@ measurements; standalone listening and search do not depend on it.
 
 ## First run
 
+On this Windows laptop, close other SoundScope and Orbbec viewers, then
+double-click **START_SOUNDSCOPE.cmd**. It runs a setup check and opens the real
+camera/microphone viewer with **Meta OFF**. Open **http://127.0.0.1:8765** for the
+dashboard. No Viam connection or robot commands are involved.
+
+When you want the optional model buttons, close that run and use
+**START_SOUNDSCOPE_META.cmd** instead. It reads the existing parent workspace's
+`.env` and allows **at most five manual Meta request attempts per run**, subject
+to the persistent daily limit. Starting it does not automatically call Meta;
+requests happen when you use a model button. Failed attempts count, and this is
+a request cap rather than a guaranteed dollar budget. Do not run both launchers
+at once.
+
+Both launchers use the installed Python 3.13 at
+`%LOCALAPPDATA%\Programs\Python\Python313\python.exe`; the parent `.venv` is not
+used because it lacks the sensor dependencies on this laptop. If using another
+computer, change `SOUNDSCOPE_PYTHON` inside the launcher to its working Python.
+Errors leave the console open so you can read them.
+
+The setup check reports the **configured** microphone offset, not a physical
+measurement. Check that it matches the assembled holder before judging overlay
+accuracy. It opens no devices, connects to no robot, and makes no model calls.
+
 From this repository in PowerShell:
 
 ```powershell
@@ -35,10 +58,11 @@ python studio.py --live
    If an event cannot be paired with a recent camera frame, its audio/direction
    still enters history, with no invented snapshot, distance or 3D point.
 
-The current default config assumes the array is upright, USB edge up, with its
-centre 80 mm below the camera. **The printed holder may change this.** Measure
-the actual arrangement and update/calibrate it before trusting overlays. Changing
-only yaw cannot correct an incorrect position or tilt.
+Run `python preflight.py` to see the configured microphone centre relative to the
+camera lens. The browser also displays this offset. **The printed holder may
+change it.** Measure the centre-to-lens separation and check the USB-edge
+orientation before trusting overlays. Changing only yaw cannot correct an
+incorrect position or tilt.
 
 The browser uses letterboxing to preserve the camera image's aspect ratio.
 The original OpenCV keys, evidence snapshots and optional recording remain

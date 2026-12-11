@@ -1,5 +1,50 @@
 # Validation — 2026-11-04
 
+## Mounted-holder standalone check (evening)
+
+The updated regression suite ran **231 tests, all passed**. The JavaScript
+dashboard behavior test and `git diff --check` also passed. The initial restricted
+test process stalled while Python attempted to create its internal loopback
+socket; the complete suite passed when run with loopback access available.
+
+A real 60-second Gemini 2/reSpeaker run completed without runtime errors. All
+30 ready dashboard samples had valid, fresh JPEG frames; the maximum sampled
+frame age was 1.11 seconds. Median local HTTP round trip was 33.8 ms and the
+95th percentile was 54.7 ms. There were **zero Meta attempts and no robot
+connection**. The report is
+`studio_data/hardware_checks/20261105T002911Z/report.json` (UTC date).
+The sound source was not independently confirmed during this run, and the
+holder offset still needed confirmation. These are integration results,
+**not localization accuracy measurements**.
+
+The running confidence accumulator had a mathematical bookkeeping error:
+the sum of squared effective weights decayed by alpha instead of alpha squared.
+This could make sustained sounds look weaker than the estimator intended.
+It now agrees with a direct exponentially weighted 100-frame reference; the
+direction calculation, thresholds and final-segment accumulation are unchanged.
+This correction has not established a real-room accuracy improvement.
+
+A subsequent 30-second real-sensor run with that correction also passed, with
+all 15 ready samples healthy, no runtime error and zero Meta attempts. Median
+HTTP round trip was 51.9 ms, p95 was 240.3 ms, and maximum sampled frame age was
+1.07 seconds. Report: `studio_data/hardware_checks/20261105T003144Z/report.json`.
+Both bounded runs closed and released their devices after completion.
+
+After those checks, the holder measurement was clarified: the bottom edge of the
+upright microphone PCB is approximately 80 mm above the camera lenses, USB edge
+up. With the approximately 100 mm board diameter, the configured centre offset
+was changed from 80 mm below to **130 mm above**. This remains a measured estimate
+of one axis, not a complete extrinsic calibration or an accuracy result. The
+two earlier checks used the old offset.
+
+The browser now reports the configured microphone offset, distinguishes live,
+stale and paused video, disables unavailable paid actions with explanations,
+and offers a larger viewer. Browser checks confirmed palette controls and
+preserved image proportions (1120 by 700 source displayed at 1070 by 668).
+Windows launchers check dependencies and select the working installed Python;
+the default launcher keeps Meta disabled. The optional launcher permits at most
+five manual request attempts, also subject to the existing daily cap.
+
 ## Later refinement check
 
 The subsequent refinement suite ran **226 tests: 222 passed, four optional Viam

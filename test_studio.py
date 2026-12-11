@@ -126,6 +126,16 @@ class StudioIntegration(unittest.TestCase):
         self.assertTrue(instance.display_settings()['heatmap'])
         self.assertEqual(instance.meta.calls,[])
 
+    def test_status_reports_actual_sensor_offset_without_authorizing_motion(self):
+        transform = np.eye(4)
+        transform[:3, 3] = [0, -.07, .01]
+        instance = self.make(rig=RigGeometry(transform))
+        status = instance.status()
+        self.assertEqual(status['rig']['array_origin_camera_m'], [0, -.07, .01])
+        self.assertFalse(status['rig']['robot_calibrated'])
+        self.assertFalse(status['rig']['motion_enabled'])
+        self.assertEqual(instance.meta.calls, [])
+
     def test_ambiguous_event_cannot_supply_precise_point_or_sam_prompt(self):
         instance=self.make(enable_meta=True)
         now=time.monotonic()

@@ -204,8 +204,10 @@ class Tracker:
         new = self.loc.evidence(X[None], w)
         if self.segment_start is None:
             self.segment_start = index
-        for run, event, n in zip(self.run, self.event, new):
-            run *= self.decay
+        for index_acc, (run, event, n) in enumerate(zip(self.run, self.event, new)):
+            # C/W contain effective weights; W2 contains their squares. Decay
+            # the latter by alpha^2 so running peak z uses consistent variance.
+            run *= self.decay ** (2 if index_acc == 2 else 1)
             run += n
             event += n
         self.window.append((index, new, ratio))

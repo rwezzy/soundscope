@@ -1,0 +1,31 @@
+{
+  "slicer": "PrusaSlicer 2.9.7",
+  "printer_profile": "Prusa CORE One HF0.4 nozzle - Makerspace",
+  "print_profile": "0.20mm STRUCTURAL @COREONE 0.4",
+  "all_three_parts_together": true,
+  "settings": {
+    "layer_mm": 0.2,
+    "nozzle_mm": 0.4,
+    "perimeters": 3,
+    "infill_percent": 15,
+    "supports": false,
+    "brim_mm": 0,
+    "scale_percent": 100
+  },
+  "estimates": {
+    "PLA": {
+      "material_profile": "PLA - Makerspace",
+      "normal": "40m 20s",
+      "silent": "43m 50s",
+      "filament_g": 11.47
+    },
+    "PETG": {
+      "material_profile": "PETG - Makerspace",
+      "normal": "42m 6s",
+      "silent": "45m 37s",
+      "filament_g": 11.16
+    }
+  },
+  "stl_sha256": "3e12ca8f76c6c19e9206c1e892d4ca388b0463f147b91698261f2a03060bcb35",
+  "limits": "Slicer estimate, not a measured print time or guaranteed makerspace bill."
+}

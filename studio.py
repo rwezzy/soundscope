@@ -202,6 +202,7 @@ class Studio:
                                  for ident,media in self.media.items()})
         # Never hold the frame/media lock while querying another subsystem.
         result['meta'] = self.meta.status()
+        result['rig'] = self.rig.status() if self.rig is not None else None
         return result
 
     def submit(self, action, event_id=None, text=None, wav=None):

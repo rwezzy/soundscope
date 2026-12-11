@@ -1,0 +1,58 @@
+{
+  "parts": [
+    {
+      "file": "01_shared_frame.stl",
+      "bodies": 1,
+      "bounds_mm": [
+        107.9,
+        74.27,
+        17.2
+      ],
+      "solid_volume_cm3": 9.396
+    },
+    {
+      "file": "02_wedge_PRINT_TWO.stl",
+      "bodies": 1,
+      "bounds_mm": [
+        36.0,
+        10.0,
+        4.0
+      ],
+      "solid_volume_cm3": 0.583
+    },
+    {
+      "file": "PRINT_SET_ALL_THREE_PARTS.stl",
+      "bodies": 3,
+      "bounds_mm": [
+        107.9,
+        102.0,
+        17.2
+      ],
+      "solid_volume_cm3": 10.563
+    }
+  ],
+  "clearance_intersections_mm3": {
+    "camera_max_envelope": 0.0,
+    "PCB_nominal": 0.0,
+    "tripod_access_66mm": 0.0,
+    "camera_USB_left": 0.0,
+    "camera_other_connector": 0.0,
+    "microphone_USB_up": 0.0,
+    "inlet_-33_52.0": 0.0,
+    "inlet_-33_118.0": 0.0,
+    "inlet_33_52.0": 0.0,
+    "inlet_33_118.0": 0.0
+  },
+  "mic_center_above_camera_bottom_mm": 85.0,
+  "mic_center_above_RGB_mm": 72.5,
+  "mic_center_left_of_RGB_front_view_mm": 11,
+  "PCB_slot_mm": 1.8,
+  "frame_print_orientation": "flat back on bed",
+  "limits": [
+    "Physical fit and wedge retention have not been tested.",
+    "Tripod head dimensions/load rating are unknown; 66 mm is a design opening.",
+    "Actual cable plugs and slack must be checked before use.",
+    "Stationary near-upright tripod setup only; not for the moving robot wrist."
+  ],
+  "physical_fit_status": "User reported loose camera with both wedges and inadequate PCB retention on 2026-11-03. Do not reprint as a working mount; see FIT_FAILURE_REVIEW.txt."
+}
