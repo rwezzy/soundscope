@@ -1,0 +1,141 @@
+{
+  "mesh_intersections_mm3": {
+    "camera_max_box": 0.0,
+    "pcb": 0.0,
+    "tripod_head_access_66mm_wide": 0.0,
+    "camera_USB_side": 0.0,
+    "camera_other_side": 0.0,
+    "microphone_USB_upward": 0.0,
+    "camera_cable_route": 0.0,
+    "microphone_cable_route": 0.0
+  },
+  "part_intersections": [],
+  "underside_open_width_mm": 66,
+  "camera_plug_zone_mm": {
+    "front_to_back": 20,
+    "height": 21,
+    "outward_length": 55
+  },
+  "microphone_plug_zone_mm": {
+    "width": 18,
+    "depth": 15,
+    "height": 45
+  },
+  "example_cable_diameter_mm": 4,
+  "example_bend_centerline_radius_mm": 25,
+  "nominal_array_position_camera_frame_mm": [
+    -1.1,
+    0,
+    110
+  ],
+  "limitations": [
+    "No dimensions or load rating for the actual tripod head were located.",
+    "USB envelopes and routes are explicit design assumptions, not measurements of the user cables.",
+    "Physical fit, retention, stiffness, temperature and tripod stability have not been tested."
+  ],
+  "parts": [
+    {
+      "file": "01_camera_collar.stl",
+      "bounds_mm": [
+        133.0,
+        52.5,
+        31.8
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 29.87
+    },
+    {
+      "file": "02_left_hook.stl",
+      "bounds_mm": [
+        22.5,
+        13.9,
+        9.6
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 1.35
+    },
+    {
+      "file": "03_right_hook.stl",
+      "bounds_mm": [
+        22.5,
+        13.9,
+        9.6
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 1.35
+    },
+    {
+      "file": "04_lock_pin_PRINT_TWO.stl",
+      "bounds_mm": [
+        6.0,
+        6.0,
+        14.0
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 0.19
+    },
+    {
+      "file": "05_microphone_frame.stl",
+      "bounds_mm": [
+        120.0,
+        150.7,
+        50.8
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 34.76
+    },
+    {
+      "file": "06_microphone_keeper.stl",
+      "bounds_mm": [
+        97.0,
+        30.0,
+        50.8
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 12.78
+    },
+    {
+      "file": "TEST_pin_socket.stl",
+      "bounds_mm": [
+        16.0,
+        10.0,
+        8.0
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 1.19
+    },
+    {
+      "file": "TEST_joint_socket.stl",
+      "bounds_mm": [
+        25.0,
+        18.0,
+        8.0
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 3.05
+    },
+    {
+      "file": "TEST_joint_plug.stl",
+      "bounds_mm": [
+        25.0,
+        18.0,
+        9.0
+      ],
+      "watertight": true,
+      "connected_bodies": 1,
+      "solid_volume_cm3": 1.75
+    }
+  ],
+  "quantity": {
+    "04_lock_pin_PRINT_TWO.stl": 2
+  },
+  "revision": "tripod carrier v1"
+}

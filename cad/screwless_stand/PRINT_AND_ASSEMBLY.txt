@@ -1,0 +1,156 @@
+SOUNDSCOPE — SCREWLESS DESK STAND, v2
+
+REVISION NOTICE
+Do not print the earlier v1 frame, camera keeper or camera-seat coupon.
+They put restraints near the camera's rear-side USB port. Version 2 moves
+those restraints into the front half and checks broad outward plug corridors
+at both rear sides. The real plugs and cable bends still need a physical
+fit check. The base and microphone keeper geometry are unchanged.
+
+This package is a freestanding desk mount. It has no tripod interface and
+does not fit over an attached factory tripod/head. A tripod-based microphone
+carrier needs the actual head size and available screw length checked first.
+
+WHAT THIS IS
+One stationary stand for an Orbbec Gemini 2 and the round, bare 100 mm
+reSpeaker XVF3800 PCB. It is not for the reSpeaker Flex or enclosed version.
+The stand tips both sensors downward 15 degrees toward a tabletop.
+It needs printed plastic parts only: no screws, nuts, glue, tape or tripod.
+Existing USB cables are reused. Keep the spare UFACTORY screws for the robot.
+
+This is a mechanically checked, fit-testable prototype. It has NOT been
+printed or physically load-tested. Print the small coupons first; do not
+force either electronic device into an incorrectly fitting print.
+This stand is for stationary desktop use, not attachment to a moving arm.
+
+WHAT TO TELL THE MAKERSPACE
+"Please first print the four TEST_ files at 100% scale in millimetres.
+Use PETG if available, otherwise PLA, a 0.4 mm nozzle, 0.20 mm layers,
+4 perimeters and 5 top/bottom layers. After the fits pass, print one each
+of 01_base, 02_frame, 03_microphone_keeper and 04_camera_keeper in the
+same material and profile, with 25% infill. The STLs are already oriented
+for the print bed. Please inspect the sliced grooves/peg holes and small
+front lips. Do not scale everything to force a fit or fill sockets with
+support. Use a brim if needed for the frame/keepers; remove it completely."
+
+All parts fit individually on a 220 x 220 mm bed. The largest footprint is
+the base, 180 x 170 mm. The main frame is approximately 140 x 188 x 40 mm
+in its print orientation. Ask the slicer for actual print time and filament
+use; those depend on the printer. The design avoids long unsupported bridges.
+If the slicer flags the small lip transitions, inspect them before printing.
+The fit coupons should be sliced/printed in the supplied orientation too.
+PETG tolerates handling and camera warmth better; PLA is adequate for a
+short indoor stationary demo if it remains cool and does not deform.
+
+FIT TESTS — DO THESE BEFORE THE FOUR LARGE PARTS
+1. TEST_joint_socket + TEST_joint_plug: turn the plug pins toward the socket,
+   line up the large pin/large hole and small pin/small hole, and press by
+   hand. They should fully seat without tools or bending, and have little
+   play. Tight/loose? Adjust the print's horizontal compensation or the CAD
+   clearance, and repeat these cheap coupons. Do not globally scale the rig.
+2. TEST_camera_seat: gently place the camera into this shallow sample tray.
+   Front window faces its two-millimetre front lip; the taller stops are
+   in the front half. Check the housing fits without squeezing, the optical
+   face is clear, and the side USB plug can be inserted normally. The sample
+   has no keeper: support the camera by hand while checking it. This coupon
+   alone cannot verify the camera keeper clearance. With the full frame and
+   keeper assembled, check the actual plug can be fully inserted and removed
+   without touching a printed part or being forced sideways.
+3. TEST_board_rim: with the PCB unplugged, gently try the shallow groove on
+   an empty rim area near the bottom, offset from the middle. It must hold
+   only the outermost edge of the PCB, not components or copper features.
+   Check for print burrs. The full design uses six short rim supports; a
+   board revision with components at those locations requires adjustment.
+
+The PCB slot is deliberately wider than the 1.2 mm nominal board thickness.
+Gravity seats it; this is not a spring clamp. If the assembled devices can
+rock or rattle enough to change their angle, revise the fit before calibration.
+Do not resolve an inaccurate print by forcing it against the camera or PCB.
+
+ASSEMBLY — ELECTRONICS UNPLUGGED
+1. Put 01_base on a level desk. The longer flat area is behind the sensors;
+   the two angled sockets lean the frame forward, toward the scene.
+2. Insert the two legs of 02_frame into the base sockets. Both shoulders
+   should meet the tops of their sockets. The forward-facing shallow PCB
+   grooves and camera front lips point toward the desk scene. Check the
+   frame is steady. The base is a stand, not a clamp fixed to the furniture.
+3. Leave 03_microphone_keeper off. With the reSpeaker USB edge pointing UP,
+   and its LED/Seeed-logo/acoustic-inlet side toward the scene, lower the PCB
+   gently into the lower rim supports. Do not press the side mute/reset
+   buttons. The two diagonally spaced microphones on each side remain open.
+4. Lower 03_microphone_keeper onto the two upper frame sockets. Its two
+   forward arms capture small upper rim areas, leaving the centre USB
+   connector open. Stop if the keeper presses a component or bends the PCB.
+5. Seat Gemini 2 in the top tray, optical face forward. Check the low front
+   lips remain below its optical window. Fit 04_camera_keeper into the two
+   tray sockets. It seats on the printed frame and leaves a small clearance
+   above the camera; do not wedge it tightly against the housing. The camera
+   should remain supported on its tray and located by the stops.
+6. Reconnect both existing USB cables. There is nominally 43.5 mm between
+   the top of the PCB and underside of the camera tray. Check your actual
+   USB plug and bend radius: route it sideways through the open gap, without
+   a sharp bend, pulling the PCB, or crossing a microphone inlet/camera lens.
+   Leave slack and let the cables rest on the desk so they cannot tug the rig.
+7. With one hand guarding the devices, gently nudge the empty frame, then
+   the assembled stand. Stop if a keeper lifts, the base tips, or a device
+   slips. Carry it by supporting the base, never by a device, keeper or cable.
+   Do not invert it. An existing heavy book can ballast the rear flat base
+   if available; keep it behind/below the microphones and away from the arm.
+
+USING IT IN THE PROJECT
+Place the stand beside the arm, outside its full swept workspace. The arm
+still needs camera-to-robot calibration before a detected point can be used
+for a pickup. This file does not establish that calibration or enable motion.
+The 15-degree downward tilt helps view the desk; reposition the whole stand
+until the intended workspace is in the RGB and depth views. Keep targets
+at least 0.3 m from the camera as a starting test distance; verify actual
+depth validity on each target. A mount does not remove the camera's near limit.
+
+The new nominal microphone centre is 110 mm below the RGB lens along the
+stand, aligned horizontally with the RGB lens, approximately 1.1 mm behind
+the front optical-window plane. The previous 80 mm offset is NOT this mount.
+The 11 mm RGB-to-body-centre offset is from the Orbbec drawing; the SDK optical
+origin and the actual printed fit are not established by a housing drawing.
+Measure the assembled offsets before applying them as calibration values.
+
+For the camera-only local-viewer setup, a NOMINAL starting point is:
+  [array]
+  mount = "facing"
+  position_mm = [-1.1, 0, -110]
+  front_yaw_deg = 0
+
+These coordinates mean [forward, left, up] relative to the camera, not the
+robot base. Both sensors tilt together, so their relative orientation remains
+the facing/USB-up orientation. Do not add the stand's 15-degree world tilt
+only to one sensor. The live arm_config.toml has NOT been changed. Update
+the physical geometry after installation, then redo the multi-position
+calibration. A yaw-only calibration cannot fix incorrect sensor translation.
+Use an independent fourth sound position to check the result.
+
+The stand removes a source of shifting geometry. It does not guarantee
+localization accuracy, eliminate room echoes, or identify a sounding object.
+
+ENGINEERING CHECKS INCLUDED
+geometry_checks.json reports closed, single-body STL meshes, part dimensions,
+and nominal assembly/device-envelope intersections. Version 2 also checks
+20 mm front-to-back by 21 mm vertical outward plug corridors at both rear
+camera sides. These are deliberately specified clearance zones, not measured
+models of the supplied USB plug. These digital checks passed.
+The camera and board in stand_preview.png are simplified envelopes, not
+manufacturer surface models. No physical strength, thermal or acoustic
+validation is claimed. The small rim overlap is unsuitable for carrying or
+inverting the loaded rig. This design does not use the PCB mounting holes.
+
+OFFICIAL DIMENSION SOURCES
+Orbbec Gemini 2: 90 x 25 x 30 mm nominal; optical layout and interfaces:
+https://www.orbbec.com/wp-content/uploads/2023/04/ORBBEC_Datasheet_Gemini-2-3.pdf
+Seeed reSpeaker: diameter 100 mm; PCB thickness 1.20 mm; 66 mm mic square:
+https://files.seeedstudio.com/wiki/respeaker_xvf3800_usb/respeaker_xvf3800_2d_mechanical_drawing.pdf
+Board orientation, microphone inlet side, components:
+https://wiki.seeedstudio.com/respeaker_xvf3800_introduction/
+https://files.seeedstudio.com/wiki/respeaker_xvf3800_usb/no-xiao-xvf.jpg
+
+EDITABLE SOURCE
+build_stand.py generates the STL parts, preview, checks and ZIP. It requires
+Python with numpy, manifold3d, trimesh, matplotlib and Pillow. Altering a
+dimension requires regeneration, fit checks and a new sensor calibration.

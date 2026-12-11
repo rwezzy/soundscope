@@ -1,0 +1,184 @@
+SOUNDSCOPE — CARRIER FOR THE EXISTING GEMINI 2 TRIPOD
+Fit prototype v1 | 3 November 2026
+
+USE THIS PACKAGE FOR THE TRIPOD VERSION
+This is a different design from the freestanding screwless stand. Do not mix
+its camera parts with the stand's parts. The microphone goes ABOVE the camera.
+The only purchased hardware used is what you already have: the camera, its
+supplied tripod/head, the bare round reSpeaker XVF3800 and their USB cables.
+All new brackets, hooks and locking pins are 3D printed. No new screws, nuts,
+washers, tape, glue or inserts are specified.
+
+HOW IT WORKS
+The Gemini 2 remains screwed DIRECTLY onto its original tripod head. Nothing
+printed goes between the camera's threaded hole and the tripod screw, so this
+design does not shorten the existing screw engagement. A printed collar sits
+over the camera shell. Two separate hooks fit underneath its ends, away from
+the tripod connection. Two printed cross pins retain the hooks. The microphone
+frame slots into the collar and holds the array above the RGB lens.
+
+The whole camera/microphone assembly follows the tripod's tilt together.
+Keep the assembly stationary while localizing sound. Start approximately level;
+test gentle downward tilt up to 15 degrees before use. Do not assume the tiny
+tripod can carry this extra height/load at steep angles. Keep all legs fully
+spread and support the rig during the first fit and stability checks.
+
+WHAT THE TRIPOD RESEARCH ESTABLISHED
+Orbbec's PCN_20250206001 states that a tripod was added to Gemini 2 retail
+packaging in 2025, using the same packaging as Gemini 335. Official setup
+instructions show the camera attaching to the supplied tripod/head. Gemini 2
+has a standard 1/4-20 UNC mounting hole underneath.
+
+No dimensioned drawing, exact head model, screw protrusion or load rating for
+the supplied tripod was located. The grey tripod in the preview is schematic.
+The carrier leaves a 66 mm wide unobstructed opening below the middle of the
+camera. This is a DESIGN CLEARANCE, not a claim that the actual head is 66 mm.
+Your tripod/head and its controls must fit without touching the printed hooks.
+The camera's normal metal screw connection must remain fully seated.
+
+WHAT TO TELL THE MAKERSPACE
+"Print at 100% scale, millimetres, 0.20 mm layers, 0.4 mm nozzle, 4 walls,
+5 top/bottom layers and 25% infill. PETG is preferred. Keep the supplied STL
+orientations. The pins print standing on their square heads; print them solid.
+First print the three TEST files and one locking pin. Check the fits. Then
+print camera parts 01, 02, 03 and TWO copies of 04. After the camera/tripod
+fit is verified, print 05 and 06. Inspect the sliced small holes and bridges.
+Use a brim where needed and remove it completely from mating surfaces."
+
+PLA is an alternative for a short indoor test if it remains cool and does not
+deform; PETG is preferable for repeated assembly and the warm camera shell.
+All pieces fit individually on a 220 x 220 mm print bed. The main microphone
+frame is about 120 x 151 x 51 mm in its print orientation. Ask the slicer for
+actual material use/time. Use all the same fit settings for test and final parts.
+
+QUANTITIES
+The ZIP separates Stage_1_fits_and_camera from Stage_2_microphone. Start with
+the Stage 1 folder; print the Stage 2 folder only after the hardware fit passes.
+
+01_camera_collar.stl                 1
+02_left_hook.stl                     1
+03_right_hook.stl                    1
+04_lock_pin_PRINT_TWO.stl            2
+05_microphone_frame.stl              1
+06_microphone_keeper.stl             1
+TEST_pin_socket.stl                  1
+TEST_joint_socket.stl                1
+TEST_joint_plug.stl                  1
+
+The test pieces are not used in the final assembly. The locking pin tested
+in the coupon can be one of the two final pins if undamaged.
+
+STAGE 1 — PRINT FITS, NO ELECTRONICS
+Fit the printed pin into TEST_pin_socket by hand. It should seat to the square
+head without tools, stay in place when gently handled, and still be removable
+with fingers. A loose pin can work out; an overly tight pin can break a hook.
+Then fit TEST_joint_plug into TEST_joint_socket, aligning large and small pins.
+The parts should seat without force and without substantial wobble. If either
+fit is wrong, correct horizontal compensation or CAD clearance before printing
+more. Do not globally rescale the model: that also changes the device fit.
+
+STAGE 2 — CAMERA AND TRIPOD FIT, BEFORE PRINTING THE LARGE MIC FRAME
+1. Unplug the camera. Spread and secure the tripod normally. Remove the camera
+   from its tripod head temporarily only if needed for access; do not dismantle
+   the head or remove camera housing screws.
+2. Remove both printed bottom hooks from the collar. Lower the collar gently
+   over the camera. Its large empty roof window sits above the camera; the two
+   tall microphone sockets are behind it. The two small front stops lie along
+   the camera's top housing border, clear of the lens/projector apertures.
+3. Slide one hook upward into each bottom socket at the camera ends. Each hook's
+   short shelf points inward underneath the camera's outer bottom edge. The
+   centre of the underside stays open for the existing tripod attachment.
+4. Insert one locking pin from the scene-facing side of each collar leg,
+   through the leg AND the hook. The square pin head rests on the printed leg.
+   Support the camera while doing this. Do not press a pin against the camera.
+5. The collar must rest on the shell without bending it or pressing the optical
+   face. Slight fitting clearance is intentional. It must not rock visibly
+   when touched gently. Do not force it to seat if your housing/pads differ.
+6. Screw the camera onto the existing tripod exactly as normal. There must be
+   no plastic trapped between the original mating faces. Confirm that the
+   head, its controls and the screw can move/tighten without hitting a hook.
+   If the head cannot fit through the 66 mm opening, STOP and adjust the CAD.
+   A larger head requires a different hook clearance, not a new purchased screw.
+7. Plug in the camera USB cable fully with the hooks/pins installed. Its rear
+   side port must be accessible. The plug and cable must not push against a
+   printed leg, socket or roof. Unplug/replug once gently to check access.
+   Allow the cable to leave sideways before curving down toward the desk.
+
+STAGE 3 — MICROPHONE ASSEMBLY
+1. Print the microphone frame/keeper after Stage 2 passes.
+2. With the reSpeaker unplugged and the keeper removed, place its rim gently
+   into the four lower supports. USB edge points UP. LED/Seeed-logo/acoustic-
+   inlet face points toward the scene, the same direction as the camera.
+3. Lower the microphone keeper onto its two sockets. Its two small arms
+   capture the upper rim. All contact must be on the narrow bare PCB edge;
+   no support may press an inlet, component, button or connector. Do not force.
+4. Support the camera/tripod and lower the loaded frame into the two sockets
+   behind the camera collar. Both shoulders must seat. If the fit rocks or
+   slides out readily, revise it before using calibration results.
+5. Connect the microphone USB cable upward. Nothing sits above its connector;
+   leave a relaxed loop above/back of the array, then let the cable rest on
+   the desk. Do not route it across acoustic inlets or pull down on the PCB.
+6. Support the rig and gently check that neither cable tugs it over, the tripod
+   head holds its angle, the printed hooks/pins stay seated, and the camera
+   still produces an unobstructed RGB and depth image. Move/handle it by the
+   tripod with the sensor assembly supported, not by the microphone ring.
+   This prototype is not for wrist mounting, inversion, or unattended motion.
+
+USB CLEARANCE — WHAT WAS ACTUALLY CHECKED
+Digital geometry tests pass for both rear camera-side connector corridors:
+20 mm front-to-back, 21 mm tall, extending 55 mm outward from each camera end.
+All camera restraint legs are in the FRONT half of the housing, away from
+these rear ports. The unused synchronization side is open as well.
+
+The microphone has an upward straight plug allowance 18 mm wide x 15 mm deep
+x 45 mm tall, followed by open air. Illustrative cable paths use a 4 mm cable
+diameter and 25 mm centreline bend radius; neither path intersects a print.
+These are explicit design assumptions, not measured dimensions or minimum
+bend-radius specifications for your two cables. Larger/right-angle plugs or
+stiffer cables need a physical fit check. Do not force a cable to match the
+illustration. No adapter or replacement cable is required by the design.
+
+SOFTWARE GEOMETRY AFTER FITTING
+The nominal microphone centre is 110 mm ABOVE the RGB lens and aligned with
+that lens horizontally. RGB is 11 mm from the camera body's centre in the
+manufacturer's front view; the frame includes that offset. The actual camera
+optical origin and printed seating still need measurement/calibration.
+
+For the fixed camera-only viewer, the nominal starting array position is:
+  [array]
+  mount = "facing"
+  position_mm = [-1.1, 0, 110]
+  front_yaw_deg = 0
+
+Coordinates are [forward,left,up] RELATIVE TO THE CAMERA. The positive 110
+replaces the old negative/below-camera offsets. Neither the old -80 mm nor
+the freestanding stand's -110 mm matches this design. Runtime configuration
+has NOT been changed by generating these files. Measure actual offsets and
+redo calibration after assembly. Both sensors tilt together; do not assign
+the tripod's world tilt to only one sensor. Camera-to-robot calibration is a
+separate requirement before the arm can use a detected point for a pickup.
+
+VALIDATION AND LIMITS
+All exported parts are closed, connected, printable meshes. Checks cover
+nominal assembly intersections, camera/PCB envelope intersections, the 66 mm
+tripod opening, both plug corridors, and the illustrative cable routes.
+The model has NOT been physically printed, load-tested, thermally tested or
+acoustically calibrated. The tripod's real load limit is unknown. The print
+is a fit prototype, not a guarantee of sound localization accuracy or rigidity.
+The stage-by-stage fit process is part of completing this mount.
+
+RESEARCH SOURCES
+Orbbec PCN_20250206001, February 2025 (tripod added to Gemini 2 box):
+https://www.orbbec.com/pcn/
+Official setup illustrations:
+https://wiki.seeedstudio.com/orbbec_gemini2/
+Gemini 2 dimensions, bottom 1/4-20 mount, ports and optical layout:
+https://files.seeedstudio.com/products/Orbbec/Orbbec_Gemini_2_Series_Datasheet_V1.7_20240316.pdf
+Bare reSpeaker mechanical drawing and orientation:
+https://files.seeedstudio.com/wiki/respeaker_xvf3800_usb/respeaker_xvf3800_2d_mechanical_drawing.pdf
+https://wiki.seeedstudio.com/respeaker_xvf3800_introduction/
+
+REBUILD
+Python packages: numpy, manifold3d, trimesh, matplotlib, Pillow.
+Run build_tripod_carrier.py alongside geometry_helpers.py.
+The ZIP contains the editable source, STLs, preview, checks and this guide.
